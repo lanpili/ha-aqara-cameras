@@ -350,7 +350,21 @@ test('broker failure does not persist a false success; camera can be deselected 
 
 const motion = 'homeassistant/binary_sensor/shared/motion/config';
 const config = (name) => JSON.stringify({ name, device: { identifiers: [shared.did] } });
-function discovery(t, notify, ipc) {
+test('default off only for unverified G410 legacy switches', (t) => {
+  for (const model of ['lumi.camera.acn017', 'lumi.camera.acn007']) {
+    const { client, sent } = discovery(t, undefined, undefined, model);
+    for (const name of ['Human Detection', 'Human Tracking', 'PTZ Cruise', 'P2P Stream']) {
+      const payload = JSON.stringify({ name, device: { identifiers: ['shared'] } });
+      client.publish('homeassistant/switch/shared/example/config', payload, { retain: true });
+      const [, body, , ack] = sent.at(-1);
+      ack(null);
+      const hide = model === 'lumi.camera.acn017' && name !== 'P2P Stream';
+      assert.equal(JSON.parse(body).enabled_by_default, hide ? false : undefined);
+    }
+  }
+});
+
+function discovery(t, notify, ipc, model) {
   const dir = mkdtempSync(`${tmpdir()}/discovery-`);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const scope = discoveryScope(options);
@@ -363,7 +377,7 @@ function discovery(t, notify, ipc) {
       return this;
     },
   });
-  trackDiscovery(client, [shared], scope, dir, notify, ipc);
+  trackDiscovery(client, [{ ...shared, model }], scope, dir, notify, ipc);
   return { client, sent, read, dir, path };
 }
 

@@ -1,3 +1,4 @@
+import { isIPv4 } from 'node:net';
 import fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 const presetTopic = (id, op) =>
@@ -348,7 +349,7 @@ export function createReadings(client, language, store) {
     nextChime.set(did, Date.now() + 60000);
     await runChime(did, null, () => readChime(camera, api));
   }
-  function update(camera, rows, now = Date.now(), chimeRows) {
+  function update(camera, rows, now = Date.now(), chimeRows, addresses) {
     const { id, identifiers, manufacturer, model, name } = camera.mqttDevice;
     const device = { identifiers, manufacturer, model, name };
     function emit(domain, key, label, value, options = {}) {
@@ -380,6 +381,17 @@ export function createReadings(client, language, store) {
       client.publish(topic, value, { retain: !event, qos: event ? 0 : 1 }, (err) => {
         if (err) states.delete(topic);
       });
+    }
+    if (addresses) {
+      for (const title of ['1200p', '960p', '480p'])
+        emit(
+          'sensor',
+          'native_rtsp_' + title,
+          (zh ? '原生 RTSP 地址 ' : 'Native RTSP address ') + title,
+          addresses.get(title) || 'unknown',
+          { entity_category: 'diagnostic' },
+        );
+      return;
     }
     if (chimeRows) {
       for (const { f, value } of chimeRows)
@@ -428,7 +440,6 @@ export function createReadings(client, language, store) {
               command_topic: rtspTopic(id),
               optimistic: false,
               retain: false,
-              entity_category: 'config',
             },
           );
         }
@@ -665,5 +676,40 @@ export function createReadings(client, language, store) {
     rtspCapable.clear();
     rtspQueue.clear();
   });
-  return { update, pollChime, sendChime, sendRtsp };
+  function nativeAddresses(camera, ip, raw) {
+    let obj;
+    try {
+      obj = typeof raw === 'string' && raw.length < 16384 ? JSON.parse(raw) : raw;
+    } catch {}
+    const addresses = new Map();
+    const g410 = camera.device.model === 'lumi.camera.acn017';
+    if (
+      typeof ip === 'string' &&
+      /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) &&
+      obj &&
+      typeof obj === 'object' &&
+      !Array.isArray(obj)
+    ) {
+      for (const [title, v] of Object.entries(obj)) {
+        if (!/^\d{3,4}p$/.test(title) || typeof v !== 'string' || v.length > 2048) continue;
+        try {
+          const u = new URL(v);
+          if (
+            u.protocol !== 'rtsp:' ||
+            u.hostname !== ip ||
+            !isIPv4(ip) ||
+            u.port === '0' ||
+            !/^\/ch[1-9]\d?$/.test(u.pathname)
+          )
+            continue;
+          addresses.set(title, `rtsp://${ip}:${u.port || 554}${u.pathname}`);
+        } catch {}
+      }
+    }
+    if (g410) update(camera, [], Date.now(), null, addresses);
+    return (
+      addresses.get([...addresses.keys()].sort((a, b) => parseInt(b) - parseInt(a))[0]) || 'unknown'
+    );
+  }
+  return { update, pollChime, sendChime, sendRtsp, nativeAddresses };
 }

@@ -1,5 +1,11 @@
 # Aqara Cameras · Setup
 
+## 0.6.1 · RTSP
+
+G410 acn017：原生 RTSP 在控制区；1200p、960p、480p 地址不含凭据，不表示服务已开启。旧版人形侦测、人形追踪和云台巡航开关默认不启用，已有注册记录可手动隐藏。事件保留。
+
+The G410 native switch is a control. Address sensors omit credentials and do not indicate availability. Three unverified legacy switches default to disabled on new registrations; existing users may hide them manually.
+
 ## 0.6.0 · G410 门铃声音和原生 RTSP / Doorbell sound and native RTSP
 
 「原生 RTSP」仅在国行 G410 返回有效状态后出现。开启会启动门铃自身的局域网视频服务，关闭后服务可能延迟停止。请勿映射到公网。安装不会修改状态；原只读状态和 P2P 开关保留。

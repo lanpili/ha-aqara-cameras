@@ -1,7 +1,7 @@
 {
   "name": "camera-voice",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "dependencies": {
     "ws": "8.23.4"
   }

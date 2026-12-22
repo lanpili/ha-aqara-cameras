@@ -378,7 +378,10 @@ console.log('PASS: custom names, restart, recall, overwrite, delete, options, is
   const queued = [send(0, '22'), send(1, '1'), send(0, '55')];
   assert.equal(writes.length, 0);
   await Promise.all([poll, ...queued]);
-  assert.deepEqual(writes, [['1.10.85', 55, 'fake'], ['assigned_bell_ring_time', 1, 'fake']]);
+  assert.deepEqual(writes, [
+    ['1.10.85', 55, 'fake'],
+    ['assigned_bell_ring_time', 1, 'fake'],
+  ]);
 
   writes.length = 0;
   values[1] = '3'; // Active command's readback revokes ring count.
@@ -386,7 +389,10 @@ console.log('PASS: custom names, restart, recall, overwrite, delete, options, is
   const pending = [send(1, '2'), send(2, '32'), send(2, '60')];
   assert.equal(writes.length, 1);
   await Promise.all([active, ...pending]);
-  assert.deepEqual(writes, [['1.10.85', 55, 'fake'], ['14.181.85', 60, 'fake']]);
+  assert.deepEqual(writes, [
+    ['1.10.85', 55, 'fake'],
+    ['14.181.85', 60, 'fake'],
+  ]);
 
   writes.length = 0;
   const outstanding = [send(0, '55'), send(2, '60')];
@@ -414,6 +420,7 @@ console.log('PASS: custom names, restart, recall, overwrite, delete, options, is
   assert.equal(cfg.command_topic, topic + '/set');
   assert.equal(cfg.optimistic, false);
   assert.equal(cfg.retain, false);
+  assert.equal(cfg.entity_category, undefined);
   const writes = [];
   const send = (v, p = {}, ds = [d]) =>
     ctl.sendRtsp(ds, cfg.command_topic, Buffer.from(v), p, async (...args) => writes.push(args));
@@ -432,4 +439,35 @@ console.log('PASS: custom names, restart, recall, overwrite, delete, options, is
     ['rtsp_enable', 0, 'demo-rt'],
   ]);
   console.log('PASS: native RTSP isolated command, no write on discovery, confirmed state only');
+}
+{
+  const d = { ...camera, device: { model: 'lumi.camera.acn017', did: 'demo' } };
+  const bus = createReadings(client, 'zh');
+  sent.length = 0;
+  const ip = '10.12.34.56';
+  const raw = JSON.stringify(
+    Object.fromEntries(
+      ['1200p', '960p', '480p'].map((title, i) => [
+        title,
+        `rtsp://mock:private@${ip}:8554/ch${i + 1}?secret=hidden#frag`,
+      ]),
+    ),
+  );
+  const feed = (value, model = d.device.model) =>
+    bus.nativeAddresses({ ...d, device: { ...d.device, model } }, ip, value);
+  const states = () => sent.filter((x) => x.topic.endsWith('/state')).map((x) => x.payload);
+  const main = feed(raw);
+  assert.equal(main, `rtsp://${ip}:8554/ch1`);
+  assert.deepEqual(
+    states().sort(),
+    [1, 2, 3].map((n) => `rtsp://${ip}:8554/ch${n}`),
+  );
+  assert.doesNotMatch(JSON.stringify(sent), /private|hidden|frag|secret|@/);
+  sent.length = 0;
+  assert.equal(feed(raw.replaceAll(ip, '203.0.113.6')), 'unknown');
+  assert.ok(states().every((s) => s === 'unknown'));
+  assert.equal(feed('bad'), 'unknown');
+  assert.equal(feed(raw.replaceAll('/ch', '/evil/ch')), 'unknown');
+  assert.equal(feed(raw.replaceAll('8554', '9554')), `rtsp://${ip}:9554/ch1`);
+  console.log('PASS: native address redaction, host and path validation, port change');
 }

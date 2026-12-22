@@ -1,7 +1,7 @@
 {
   "domain": "aqara_cameras",
   "name": "Aqara Cameras",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "codeowners": [
     "@lanpili"
   ],

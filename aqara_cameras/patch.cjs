@@ -12,6 +12,30 @@ function rewrite(file, run) {
 }
 rewrite('index', (sub) => {
   sub(
+    /\/\/ Query Native camera RTSP URL if available[\s\S]*?(?=publishCameraDiscovery\(client, mqttDevice, p2pRtspUrl\);)/g,
+    `await publishRTSPState(device.did,{device,mqttDevice});\n`,
+  );
+  sub(
+    /async function publishRTSPState\(subjectId, cameraInfo\) \{[\s\S]*?(?=\/\/ === POLLING ===)/g,
+    `async function publishRTSPState(subjectId, cameraInfo) {
+ const {device,mqttDevice}=cameraInfo;
+ if(!subjectId||subjectId!==device.did)return;
+ const policy=rowFor(subjectId);if(!policy?.enabled)return;
+ let raw;
+ try {
+ const res=await queryAttrs(['rtsp_url'],subjectId);
+ const matches=res.code===0&&Array.isArray(res.result)?res.result.filter(r=>r?.attr==='rtsp_url'&&r.subjectId===subjectId):[];
+ if(matches.length===1)raw=matches[0].value;
+ } catch {return;}
+ if(!client.connected)return;
+ const safe=readings.nativeAddresses(cameraInfo,policy.ip||device.ip,raw);
+ for(const key of ['native_rtsp_stream','rtsp_stream']){
+ const topic='homeassistant/sensor/'+mqttDevice.id+'/'+key+'/state';
+ client.publish(topic,safe,{retain:true});
+ }
+}\n`,
+  );
+  sub(
     'await rtmpServer.start();',
     'await rtmpServer.start();sendIPC(process,{talkPort:rtmpServer.listenPort});',
   );

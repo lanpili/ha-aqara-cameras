@@ -168,6 +168,14 @@ export function trackDiscovery(
           if (callback) queueMicrotask(() => callback.call(this, Error('Discovery paused')));
           return this;
         }
+        if (
+          topic.startsWith('homeassistant/switch/') &&
+          ['Human Detection', 'Human Tracking', 'PTZ Cruise'].includes(config.name) &&
+          cameras.some((c) => c.did === did && c.model === 'lumi.camera.acn017')
+        ) {
+          config.enabled_by_default = false;
+          payload = JSON.stringify(config);
+        }
         if (language === 'zh') {
           if (Object.hasOwn(chineseNames, config.name)) config.name = chineseNames[config.name];
           else if (config.name === device.name + ' Camera') config.name = device.name + ' 摄像头';

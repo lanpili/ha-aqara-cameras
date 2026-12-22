@@ -1,3 +1,8 @@
+# 0.6.1
+
+- Use sanitized camera-reported native RTSP endpoints. Add three G410 address sensors and move its RTSP switch to controls.
+- Default three unverified legacy switches off in new acn017 registries. Keep existing events and E1 controls.
+
 # 0.6.0
 
 - Add an independent native RTSP switch for acn017. Preserve the diagnostic sensor and P2P controls.
