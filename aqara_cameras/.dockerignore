@@ -8,3 +8,9 @@
 !manager.mjs
 !ui.html
 !test.mjs
+!voice/
+voice/**
+!voice/package.json
+!voice/package-lock.json
+!voice/relay.mjs
+!voice/test.mjs

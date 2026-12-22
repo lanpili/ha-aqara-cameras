@@ -67,6 +67,14 @@ async function boot({
   const modules = {
     'node:crypto': crypto,
     './policy.mjs': policy,
+    './voice/relay.mjs': {
+      attachVoice: () => ({
+        stop() {},
+        issue() {
+          return null;
+        },
+      }),
+    },
     'node:fs': {
       default: {
         existsSync: (p) => files.has(p),
@@ -886,4 +894,24 @@ test('journal failure blocks changes without stopping the stream, then allows re
   assert.equal((await app.state()).rows[0].enabled, true);
   worker.emit('message', { journalFault: false });
   assert.equal((await app.request('/apply', s)).code, 200);
+});
+
+test('talkback opt-in changes only the chosen camera and leaves the worker running', async () => {
+  const a = await enabled();
+  const state = await a.state();
+  const row = state.rows[0];
+  assert.equal(row.talkback, false);
+  row.talkback = true;
+  const resp = await a.request('/apply', state);
+  assert.equal(resp.code, 200);
+  assert.equal(resp.body.rows[0].talkback, true);
+  assert.equal(resp.body.rows[1].talkback, false);
+  assert.equal(a.workers.length, 1);
+  assert.equal((await a.request('/apply', state)).code, 409);
+  const saved = a.saved();
+  const restored = await boot({ saved });
+  const s = await restored.state();
+  assert.equal(s.rows[0].talkback, true);
+  s.rows[0].enabled = false;
+  assert.equal((await restored.request('/apply', s)).body.rows[0].talkback, false);
 });

@@ -11,6 +11,10 @@ function rewrite(file, run) {
 }
 rewrite('index', (sub) => {
   sub(
+    'await rtmpServer.start();',
+    'await rtmpServer.start();sendIPC(process,{talkPort:rtmpServer.listenPort});',
+  );
+  sub(
     'const client = createMQTTClient();',
     `const client = createMQTTClient();
 trackDiscovery(client,cameras,process.env.DISCOVERY_SCOPE);`,

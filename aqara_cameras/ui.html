@@ -71,6 +71,27 @@
       border-radius: 13px;
       padding: 8px 10px;
     }
+    .voice-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 6px;
+      border-top: 1px solid var(--line);
+      padding-top: 6px;
+    }
+    .voice-row label {
+      flex: auto;
+      gap: 12px;
+    }
+    .speak {
+      color: white;
+      background: var(--blue);
+      padding-inline: 16px;
+    }
+    .speak[aria-pressed='true'] {
+      background: #bf2f40;
+    }
     button:disabled {
       opacity: 0.5;
       cursor: default;
@@ -213,6 +234,12 @@
         ><span>IP 地址</span
         ><input type="text" maxlength="15" placeholder="自动 · P2P" inputmode="url" autocomplete="off"
       /></label>
+      <div class="voice-row">
+        <label class="row"
+          ><span class="voice-label"></span
+          ><input class="voice-toggle" type="checkbox" role="switch" /></label
+        ><button type="button" class="speak" aria-pressed="false" hidden></button>
+      </div>
       <details>
         <summary>HA 本机视频地址</summary>
         <code></code>
@@ -223,6 +250,21 @@
     const lang = navigator.language.split('-')[0],
       locale = ['zh', 'en', 'ja'].includes(lang) ? lang : 'en';
     const messages = {
+      voice: ['语音对讲', 'Talkback', '音声通話'],
+      speak: ['开始说话', 'Start talking', '話す'],
+      end: ['结束对讲', 'Stop talking', '通話終了'],
+      cancel: ['取消连接', 'Cancel', 'キャンセル'],
+      permission: [
+        '请通过 HTTPS 打开并允许使用麦克风',
+        'Use HTTPS and allow microphone access.',
+        'HTTPS で開き、マイクの使用を許可してください。',
+      ],
+      occupied: ['另一台设备正在对讲', 'Talkback is in use.', 'ほかの端末で通話中です。'],
+      dropped: [
+        '对讲已断开，请检查连接',
+        'Talkback disconnected. Check the connection.',
+        '通話が切れました。接続を確認してください。',
+      ],
       title: ['Aqara 摄像头', 'Aqara Cameras', 'Aqara カメラ'],
       refresh: ['刷新设备', 'Refresh devices', '一覧を更新'],
       summary: ['正在读取账号设备…', 'Loading cameras…', 'カメラを取得中…'],
@@ -312,7 +354,134 @@
       lock = false,
       epoch = 0;
     const cards = new Map();
+    let call = null;
+    function finishCall(msg = '') {
+      const v = call;
+      if (!v) return;
+      call = null;
+      clearInterval(v.guard);
+      v.abort.abort();
+      for (const t of v.stream?.getTracks() || []) {
+        t.onended = t.onmute = null;
+        t.stop();
+      }
+      if (v.proc) {
+        v.proc.onaudioprocess = null;
+        v.proc.disconnect();
+      }
+      v.source?.disconnect();
+      v.gain?.disconnect();
+      v.ctx?.close().catch(() => {});
+      if (v.ws) {
+        v.ws.onmessage = v.ws.onopen = v.ws.onerror = v.ws.onclose = null;
+        try {
+          if (v.ws.readyState === 1) v.ws.send('stop');
+          v.ws.close();
+        } catch {}
+      }
+      $('msg').textContent = msg;
+      buttons();
+    }
+    async function speak(row) {
+      if (call) {
+        finishCall();
+        return;
+      }
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        $('msg').textContent = labels.permission;
+        return;
+      }
+      if (document.hidden || dirty || lock || !row.talkback || row.status !== 'video') return;
+      const v = (call = { key: row.key, abort: new AbortController(), start: Date.now() });
+      const stop = (msg) => {
+        if (call === v) finishCall(msg);
+      };
+      v.guard = setInterval(() => {
+        const t = Date.now();
+        if (document.hidden || t - v.start >= 120000) stop('');
+        else if ((!v.encoded && t - v.start > 22000) || (v.ack && t - v.ack > 4300))
+          stop(labels.dropped);
+      }, 350);
+      $('msg').textContent = '';
+      buttons();
+      try {
+        v.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const resumed = v.ctx.resume().catch(() => {});
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: false,
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        });
+        if (call !== v) {
+          for (const t of stream.getTracks()) t.stop();
+          return;
+        }
+        v.stream = stream;
+        for (const t of stream.getTracks()) t.onmute = t.onended = () => stop(labels.dropped);
+        await resumed;
+        if (call !== v) return;
+        const r = await fetch('voice/ticket', {
+          method: 'POST',
+          signal: v.abort.signal,
+          redirect: 'error',
+          headers: {
+            'X-Camera-Csrf': state.csrf,
+            'X-Camera-Route': row.slug,
+            'Content-Type': 'application/json',
+          },
+          body: '{}',
+        });
+        if (!r.ok) throw Error();
+        const { ticket } = await r.json();
+        if (call !== v) return;
+        const u = new URL('voice/stream', location.href);
+        u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const s = (v.ws = new WebSocket(u));
+        s.onopen = () => {
+          if (call === v) s.send(JSON.stringify({ ticket, rate: v.ctx.sampleRate }));
+        };
+        s.onclose = s.onerror = () => stop(labels.dropped);
+        s.onmessage = (e) => {
+          if (call !== v) return;
+          try {
+            const m = JSON.parse(e.data);
+            v.ack = Date.now();
+            if (m.state === 'busy') return stop(labels.occupied);
+            if (m.state === 'encoded') {
+              v.encoded = true;
+              buttons();
+              return;
+            }
+            if (m.state !== 'ready' || v.proc) return;
+            v.source = v.ctx.createMediaStreamSource(stream);
+            // Send mono PCM only. The output is silent, never local sidetone.
+            v.proc = v.ctx.createScriptProcessor(2048, 1, 1);
+            v.gain = v.ctx.createGain();
+            v.gain.gain.value = 0;
+            v.proc.onaudioprocess = (p) => {
+              if (call !== v || s.readyState !== 1) return;
+              if (document.hidden || s.bufferedAmount > 60000) return stop(labels.dropped);
+              const data = p.inputBuffer.getChannelData(0);
+              s.send(
+                Int16Array.from(data, (x) => Math.round(32767 * Math.min(1, Math.max(-1, x)))).buffer,
+              );
+            };
+            v.source.connect(v.proc);
+            v.proc.connect(v.gain);
+            v.gain.connect(v.ctx.destination);
+          } catch {
+            stop(labels.dropped);
+          }
+        };
+      } catch (e) {
+        stop(e.name === 'NotAllowedError' ? labels.permission : labels.dropped);
+      }
+    }
+    window.addEventListener('pagehide', () => finishCall());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) finishCall();
+    });
     function mark() {
+      finishCall();
       dirty = true;
       $('msg').textContent = labels.dirty;
       buttons();
@@ -320,12 +489,36 @@
     function buttons() {
       $('save').disabled = lock || !dirty || !state?.cloud || state.busy || !!state.conflict;
       $('refresh').disabled = lock || !state || state.busy || (dirty && state.cloud);
-      for (const c of cards.values()) {
+      for (const [key, c] of cards) {
+        const row = state.rows.find((r) => r.key === key);
+        const active = call?.key === key;
+        const btn = c.querySelector('.speak');
+        btn.hidden = !active && (!row?.talkback || !row.enabled || !row.present);
+        btn.disabled =
+          !active && (!!call || dirty || lock || !state.cloud || state.busy || row?.status !== 'video');
+        btn.ariaPressed = String(active);
+        btn.textContent = active ? (call.encoded ? labels.end : labels.cancel) : labels.speak;
+        c.querySelector('.voice-toggle').disabled =
+          lock ||
+          !state.cloud ||
+          !!state.conflict ||
+          !c.querySelector('[type=checkbox]').checked ||
+          !row?.present;
         for (const n of c.querySelectorAll('input'))
-          n.disabled = lock || !state.cloud || !!state.conflict;
+          if (n !== c.querySelector('.voice-toggle'))
+            n.disabled = lock || !state.cloud || !!state.conflict;
       }
     }
     function paint(s, reset = false) {
+      if (
+        call &&
+        (reset ||
+          !s.cloud ||
+          s.csrf !== state.csrf ||
+          s.revision !== state.revision ||
+          !s.rows.some((r) => r.key === call.key && r.status === 'video' && r.talkback))
+      )
+        finishCall();
       if (state && state.csrf !== s.csrf) {
         // The manager restarted, possibly with a different account.
         ++epoch;
@@ -353,7 +546,16 @@
           c.querySelector('strong').textContent = row.name;
           c.querySelector('[type=checkbox]').checked = row.enabled;
           c.querySelector('[type=text]').value = row.ip;
-          c.addEventListener('input', mark);
+          c.querySelector('.voice-label').textContent = labels.voice;
+          c.querySelector('.voice-toggle').checked = !!row.talkback;
+          c.querySelector('.speak').onclick = (e) => {
+            if (e.isTrusted) speak(state.rows.find((r) => r.key === row.key));
+          };
+          c.addEventListener('input', () => {
+            if (!c.querySelector('[type=checkbox]').checked)
+              c.querySelector('.voice-toggle').checked = false;
+            mark();
+          });
           c.querySelector('code').textContent = 'rtsp://127.0.0.1:' + row.port + '/live/' + row.slug;
           cards.set(row.key, c);
           $('list').append(c);
@@ -387,11 +589,14 @@
         const x = await r.json();
         if (id === epoch && !lock) paint(x);
       } catch {
+        if (id !== epoch) return;
+        finishCall(labels.lost);
         $('summary').textContent = labels.lost;
       }
     }
     async function action(cmd) {
       if (lock || !state) return;
+      finishCall();
       lock = true;
       ++epoch;
       buttons();
@@ -402,6 +607,7 @@
           return {
             key,
             enabled: c.querySelector('[type=checkbox]').checked,
+            talkback: c.querySelector('.voice-toggle').checked,
             ip: c.querySelector('[type=text]').value.trim(),
           };
         });

@@ -18,7 +18,8 @@ for (const [language, want] of [
     };
   const context = vm.createContext({
     navigator: { language },
-    document: { documentElement: {}, getElementById: get },
+    window: { addEventListener() {} },
+    document: { addEventListener() {}, documentElement: {}, getElementById: get },
     setInterval() {},
     fetch: () => new Promise(() => {}),
   });
@@ -45,10 +46,20 @@ for (const [language, want] of [
     busy: false,
     worker: true,
     rows: [
-      { key: 'key', name: 'Prior camera', model: 'Camera', ip: '', enabled: true, status: 'video' },
+      {
+        present: true,
+        key: 'key',
+        name: 'Prior camera',
+        model: 'Camera',
+        ip: '',
+        enabled: true,
+        status: 'video',
+      },
     ],
   };
   paint(current);
+  assert.equal(get('.voice-toggle').checked, false);
+  assert.equal(get('.speak').hidden, true);
   const paused = {
     ...current,
     cloud: false,
@@ -66,6 +77,7 @@ for (const [language, want] of [
   }
   paint(current);
   assert.equal(get('[type=checkbox]').disabled, false);
+  get('.voice-toggle').checked = true;
   mark();
   get('[type=text]').value = '10.0.0.9';
   paint(paused);
@@ -77,7 +89,14 @@ for (const [language, want] of [
   assert.equal(get('save').disabled, false);
   assert.ok(list.card);
   context.fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'cleanup' }) });
+  const previousFetch = context.fetch;
+  let sent;
+  context.fetch = (path, options) => {
+    sent = JSON.parse(options.body);
+    return previousFetch();
+  };
   await get('save').onclick();
+  assert.equal(sent.rows[0].talkback, true);
   assert.match(get('msg').textContent, /MQTT/);
   assert.equal(get('save').disabled, false);
   context.fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'storage' }) });

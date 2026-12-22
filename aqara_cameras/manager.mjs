@@ -1,3 +1,4 @@
+import { attachVoice } from './voice/relay.mjs';
 import { removeDiscovery, discoveryScope, sendIPC, prepareWindow } from './discovery-cleanup.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -118,6 +119,10 @@ function launch(force = []) {
     });
   c.on('message', (m) => {
     if (c !== worker || !m) return;
+    if (Number.isInteger(m.talkPort) && m.talkPort >= 1935 && m.talkPort <= 65535) {
+      c.talkPort = m.talkPort;
+      return;
+    }
     if (m.discoveryReady === true) {
       c.discoveryReady = true;
       return;
@@ -144,6 +149,7 @@ function launch(force = []) {
   c.on('error', () => say('Worker process error'));
   c.once('close', () => {
     if (c !== worker) return;
+    voice.stop();
     worker = null;
     mqtt = false;
     status = {};
@@ -193,6 +199,7 @@ function prepareDiscovery(c, id) {
   });
 }
 async function stop() {
+  voice.stop();
   const c = worker;
   worker = null;
   status = {};
@@ -292,6 +299,17 @@ const server = http.createServer(async (req, res) => {
     return res.end(page);
   }
   if (req.method === 'GET' && route === '/state') return reply(200, state());
+  if (route === '/voice/ticket' || route === '/voice/check') {
+    if (
+      req.method !== 'POST' ||
+      req.headers['x-camera-csrf'] !== csrf ||
+      req.headers['content-type'] !== 'application/json'
+    )
+      return reply(403, {});
+    if (busy || closing) return reply(409, {});
+    const ticket = voice.issue(req.headers['x-camera-route'], route === '/voice/check');
+    return ticket ? reply(200, { ticket }) : reply(403, {});
+  }
   if (
     req.method !== 'POST' ||
     !['/refresh', '/apply'].includes(route) ||
@@ -329,6 +347,16 @@ const server = http.createServer(async (req, res) => {
         .filter((r) => r.enabled && !rows.find((o) => o.key === r.key)?.enabled)
         .map((r) => r.key);
       if (revision(next) !== revision(rows)) {
+        if (next.every((r, i) => r.enabled === rows[i].enabled && r.ip === rows[i].ip)) {
+          // Voice-only edits never bounce video or MQTT. Invalidate pending tickets too.
+          try {
+            commit(next);
+          } catch {
+            return reply(503, { error: 'storage' });
+          }
+          voice.stop();
+          return reply(200, { ...state(), busy: false });
+        }
         const removed = rows.filter((r, i) => r.enabled && !next[i].enabled).map((r) => r.key);
         const c = worker;
         if (c) {
@@ -360,6 +388,21 @@ const server = http.createServer(async (req, res) => {
   } finally {
     busy = false;
   }
+});
+const voice = attachVoice(server, (slug) => {
+  if (closing || !cloud || !worker?.connected || !worker.talkPort) return null;
+  const matches = rows.filter((r) => r.slug === slug);
+  const r = matches[0];
+  if (
+    matches.length !== 1 ||
+    !r.enabled ||
+    !r.present ||
+    r.talkback !== true ||
+    status[r.key] !== 'video' ||
+    Date.now() - last[r.key] > 30000
+  )
+    return null;
+  return { port: worker.talkPort, worker };
 });
 server.on('error', () => {
   say('Ingress unavailable');

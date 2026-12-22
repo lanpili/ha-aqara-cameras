@@ -33,6 +33,7 @@ export function choose(rows, edits) {
       !x ||
       typeof x.ip !== 'string' ||
       typeof x.enabled !== 'boolean' ||
+      (x.talkback !== undefined && typeof x.talkback !== 'boolean') ||
       (!r.present && !r.enabled && x.enabled)
     )
       throw Error('invalid');
@@ -46,7 +47,10 @@ export function choose(rows, edits) {
       if (ips.has(ip)) throw Error('duplicate');
       ips.add(ip);
     }
-    return { ...r, enabled: x.enabled, ip };
+    const next = { ...r, enabled: x.enabled, ip };
+    if (x.enabled && (x.talkback ?? r.talkback) === true) next.talkback = true;
+    else delete next.talkback;
+    return next;
   });
 }
 export function select(rows, list) {
@@ -56,7 +60,7 @@ export function select(rows, list) {
   });
 }
 export function publicRows(rows, status) {
-  return rows.map(({ key, name, model, present, enabled, ip, slug, port }) => ({
+  return rows.map(({ key, name, model, present, enabled, ip, slug, port, talkback }) => ({
     key,
     name,
     model,
@@ -65,6 +69,7 @@ export function publicRows(rows, status) {
     ip,
     slug,
     port,
+    talkback: enabled && talkback === true,
     status: !present ? 'missing' : !enabled ? 'disabled' : status[key] || 'waiting',
   }));
 }

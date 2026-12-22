@@ -91,3 +91,22 @@ for (const cam of tree) {
   assert.match(cam.slug, /^cam-[a-f0-9]+$/);
 }
 console.log('PASS: generic names and missing devices');
+
+const voiceEdit = saved.map((r) => ({ ...r, talkback: r.enabled }));
+const voiced = choose(saved, voiceEdit);
+assert.equal(publicRows(voiced, {})[0].talkback, voiced[0].enabled);
+assert.ok(publicRows(saved, {}).every((r) => r.talkback === false));
+assert.throws(() =>
+  choose(
+    saved,
+    voiceEdit.map((r) => ({ ...r, talkback: 'true' })),
+  ),
+);
+assert.ok(
+  choose(
+    voiced,
+    voiceEdit.map((r) => ({ ...r, enabled: false })),
+  ).every((r) => !r.talkback),
+);
+assert.ok(choose(voiced, edit).every((r) => !!r.talkback === r.enabled));
+console.log('PASS: talkback opt-in and revocation');

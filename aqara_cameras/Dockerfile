@@ -9,6 +9,10 @@ FROM ghcr.io/resonaura/aqara-g5pro-mqtt/amd64:1.6.42@sha256:78aef723fca10f0b1076
 WORKDIR /usr/src/app
 COPY --from=build /work/aqara-streamer native/build/aqara-streamer
 COPY LICENSE THIRD_PARTY_NOTICES ./
+COPY voice/package.json voice/package-lock.json ./voice/
+RUN cd voice && npm ci --omit=dev --ignore-scripts --no-fund --no-audit --fetch-retries=2 --fetch-timeout=30000
+COPY voice/relay.mjs voice/test.mjs ./voice/
+RUN node --check voice/relay.mjs && timeout 30 node voice/test.mjs
 COPY discovery-cleanup.mjs patch.cjs policy.mjs manager.mjs ui.html test.mjs ./
 RUN node --check discovery-cleanup.mjs && node test.mjs && node patch.cjs && node --check manager.mjs && node --check dist/index.js && node --check dist/http-server.js && node --check dist/motion.js && node --check dist/rtmp.js
 CMD ["node", "manager.mjs"]

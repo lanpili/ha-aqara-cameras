@@ -23,3 +23,11 @@ Use **Configuration** for account settings. Use **Open Web UI** to pick cameras.
 **中文**：地区选择账号注册地区。只在应用配置页输入密码；不要把密码、完整日志、截图、设备 ID 或视频地址发到 GitHub。多个摄像头共享媒体进程，修改后会一起重新连接。取消勾选会撤回本应用记录且内容仍匹配的 MQTT 发现配置。旧版本中已取消勾选的设备不会被批量清理。
 
 **日本語**：アカウントの登録地域を選択してください。パスワードはアプリの設定画面にのみ入力し、ログ、映像、機器 ID、映像 URL を公開しないでください。設定を変更すると全カメラが再接続します。無効化すると、本アプリの記録と一致する MQTT 検出設定が削除されます。以前から無効の機器は一括削除しません。
+
+## Microphone talkback (experimental)
+
+1. Open the Web UI over HTTPS with a trusted certificate. Choose a camera, enable **Talkback**, and save. The switch is off by default, including on upgrades. It controls this app’s Ingress microphone relay, not the local upstream RTMP input. Deselecting a camera clears its opt-in.
+2. Once video is connected, tap **Start talking** and grant microphone access. Tap **Stop talking** to release it. Switching off talkback does not interrupt video. Only one session can send audio at a time. Hiding the page, losing the source, disconnecting or reaching two minutes ends the session. No audio is stored by the relay.
+3. Browser and embedded WebView microphone policies vary. Use a supported browser with microphone access allowed for Home Assistant. Incoming camera sound still comes from the existing video player. This does not add two-way audio to a Generic Camera entity. An encoder connection does not prove sound was emitted by a camera speaker. Test with someone on site. Hardware and firmware support vary.
+
+The app authenticates through Supervisor Ingress. A short-lived single-use ticket binds each session to an opted-in live camera on the current worker. The relay converts PCM to 16 kHz mono AAC and uses only the worker’s loopback RTMP listener. No additional port, MQTT audio topic or separate service is required. Keep the host and other host-network apps trusted.
