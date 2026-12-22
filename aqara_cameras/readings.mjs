@@ -236,6 +236,44 @@ const occurrences = {
   vehicle_detect_event: ['vehicle', '车辆侦测', 'Vehicle detected'],
   package_detect_event: ['package', '包裹侦测', 'Package detected'],
 };
+const chimeFields = [
+  {
+    rid: '1.10.85',
+    attr: '1.10.85',
+    key: 'indoor_volume',
+    cn: '室内铃声音量',
+    en: 'Indoor chime volume',
+    min: 0,
+    max: 100,
+  },
+  {
+    rid: '14.47.85',
+    attr: 'assigned_bell_ring_time',
+    key: 'ring_count',
+    cn: '响铃次数',
+    en: 'Ring count',
+    min: 1,
+    max: 2,
+  },
+  {
+    rid: '14.181.85',
+    attr: '14.181.85',
+    key: 'outdoor_volume',
+    cn: '室外机按铃音量',
+    en: 'Outdoor doorbell volume',
+    min: 0,
+    max: 100,
+  },
+];
+const chimeTopic = (id, f) => `homeassistant/number/${id}/aq_${f.key}/set`;
+function chimeValue(f, x) {
+  return (
+    ['string', 'number'].includes(typeof x) &&
+    /^(0|[1-9][0-9]{0,2})$/.test(String(x)) &&
+    Number(x) >= f.min &&
+    Number(x) <= f.max
+  );
+}
 export function createReadings(client, language, store) {
   const zh = language === 'zh';
   const versions = new Map();
@@ -246,7 +284,71 @@ export function createReadings(client, language, store) {
     known.clear();
     states.clear();
   });
-  function update(camera, rows, now = Date.now()) {
+  const nextChime = new Map(),
+    chimeQueues = new Map(),
+    supported = new Map();
+  let chimeSession = 0;
+  async function runChime(did, field, task) {
+    const pending = chimeQueues.get(did);
+    if (pending) {
+      return new Promise((resolve, reject) => {
+        pending.get(field)?.resolve();
+        pending.set(field, { task, resolve, reject });
+      });
+    }
+    const queue = new Map();
+    chimeQueues.set(did, queue);
+    async function run(task) {
+      try {
+        return await task();
+      } finally {
+        if (!queue.size) chimeQueues.delete(did);
+        else {
+          const [key, next] = queue.entries().next().value;
+          queue.delete(key);
+          run(next.task).then(next.resolve, next.reject);
+        }
+      }
+    }
+    return run(task);
+  }
+  async function readChime(camera, api) {
+    const session = chimeSession;
+    const subjectId = camera.device.did;
+    const { data } = await api.post(
+      '/app/v1.0/lumi/res/query/by/resourceId',
+      { data: [{ options: chimeFields.map((f) => f.rid), subjectId }] },
+      { timeout: 6000 },
+    );
+    if (session !== chimeSession || !client.connected) return [];
+    if (data?.code !== 0 || !Array.isArray(data.result)) throw Error('Invalid chime response');
+    const rows = [];
+    for (const f of chimeFields) {
+      const hits = data.result.filter((r) => r?.resourceId === f.rid && r.subjectId === subjectId);
+      if (hits.length === 1 && chimeValue(f, hits[0].value))
+        rows.push({ f, value: String(hits[0].value) });
+    }
+    supported.set(
+      subjectId,
+      rows.map((r) => r.f),
+    );
+    update(camera, [], Date.now(), rows);
+    return rows;
+  }
+  async function pollChime(camera, api) {
+    const { did, model } = camera.device;
+    if (
+      !did ||
+      model !== 'lumi.camera.acn017' ||
+      !client.connected ||
+      chimeQueues.has(did) ||
+      Date.now() < (nextChime.get(did) || 0)
+    )
+      return;
+    nextChime.set(did, Date.now() + 60000);
+    await runChime(did, null, () => readChime(camera, api));
+  }
+  function update(camera, rows, now = Date.now(), chimeRows) {
     const { id, identifiers, manufacturer, model, name } = camera.mqttDevice;
     const device = { identifiers, manufacturer, model, name };
     function emit(domain, key, label, value, options = {}) {
@@ -279,6 +381,20 @@ export function createReadings(client, language, store) {
         if (err) states.delete(topic);
       });
     }
+    if (chimeRows) {
+      for (const { f, value } of chimeRows)
+        emit('number', f.key, zh ? f.cn : f.en, value, {
+          min: f.min,
+          max: f.max,
+          step: 1,
+          mode: f.min === 0 ? 'slider' : 'box',
+          ...(f.min === 0 ? { unit_of_measurement: '%' } : {}),
+          command_topic: chimeTopic(id, f),
+          optimistic: false,
+          retain: false,
+        });
+      return;
+    }
     const fw = camera.device.firmwareVersion;
     if (typeof fw === 'string' && /^[0-9][0-9._-]{0,49}$/.test(fw))
       emit('sensor', 'firmware', zh ? '固件版本' : 'Firmware version', fw, {
@@ -295,6 +411,27 @@ export function createReadings(client, language, store) {
           });
         };
         const k = row.attr;
+        if (
+          k === 'rtsp_enable' &&
+          camera.device.model === 'lumi.camera.acn017' &&
+          camera.device.did &&
+          row.subjectId === camera.device.did &&
+          ['0', '1', 0, 1].includes(row.value)
+        ) {
+          rtspCapable.add(camera.device.did);
+          emit(
+            'switch',
+            'native_rtsp',
+            zh ? '原生 RTSP' : 'Native RTSP',
+            Number(row.value) ? 'ON' : 'OFF',
+            {
+              command_topic: rtspTopic(id),
+              optimistic: false,
+              retain: false,
+              entity_category: 'config',
+            },
+          );
+        }
         if (Object.hasOwn(flags, k)) {
           const val = row.value;
           if (
@@ -460,5 +597,73 @@ export function createReadings(client, language, store) {
       );
     }
   }
-  return { update };
+  async function sendChime(
+    cameras,
+    topic,
+    msg,
+    packet,
+    api,
+    write,
+    wait = (ms) => new Promise((done) => setTimeout(done, ms)),
+  ) {
+    if (!client.connected || !packet || packet.retain || packet.dup || msg.length > 32) return;
+    const value = msg.toString().replace(/\.0+$/, '');
+    const id = topic.split('/')[2],
+      f = chimeFields.find((x) => topic === chimeTopic(id, x));
+    const targets = cameras.filter((c) => c.mqttDevice.id === id);
+    if (!f || targets.length !== 1 || !chimeValue(f, value)) return;
+    const camera = targets[0],
+      { model, did } = camera.device;
+    if (model !== 'lumi.camera.acn017' || !did) return;
+    const session = chimeSession;
+    return runChime(did, f, async () => {
+      if (!client.connected || session !== chimeSession || !supported.get(did)?.includes(f)) return;
+      const target = Number(value);
+      await write(f.attr, target, did);
+      for (const ms of [1200, 1800]) {
+        if (session !== chimeSession || !client.connected) return;
+        await wait(ms);
+        if (session !== chimeSession || !client.connected) return;
+        const actual = await readChime(camera, api);
+        if (actual.some((r) => r.f === f && Number(r.value) === target)) return true;
+      }
+      return false;
+    });
+  }
+  const rtspCapable = new Set(),
+    rtspQueue = new Map();
+  const rtspTopic = (id) => `homeassistant/switch/${id}/aq_native_rtsp/set`;
+  async function sendRtsp(cameras, topic, msg, packet, write) {
+    if (!client.connected || !packet || packet.retain || packet.dup || msg.length > 3) return;
+    const value = msg.toString();
+    if (value !== 'ON' && value !== 'OFF') return;
+    const targets = cameras.filter((c) => rtspTopic(c.mqttDevice.id) === topic);
+    if (targets.length !== 1) return;
+    const { did, model } = targets[0].device;
+    if (!did || model !== 'lumi.camera.acn017' || !rtspCapable.has(did)) return;
+    const prev = rtspQueue.get(did);
+    const pending = (async () => {
+      await prev?.catch(() => {});
+      if (rtspQueue.get(did) !== pending || !client.connected || !rtspCapable.has(did)) return;
+      await write('rtsp_enable', value === 'ON' ? 1 : 0, did);
+    })();
+    rtspQueue.set(did, pending);
+    try {
+      await pending;
+    } finally {
+      if (rtspQueue.get(did) === pending) rtspQueue.delete(did);
+    }
+  }
+  client.on('close', () => {
+    chimeSession++;
+    supported.clear();
+    nextChime.clear();
+    for (const queue of chimeQueues.values()) {
+      for (const entry of queue.values()) entry.resolve();
+      queue.clear();
+    }
+    rtspCapable.clear();
+    rtspQueue.clear();
+  });
+  return { update, pollChime, sendChime, sendRtsp };
 }

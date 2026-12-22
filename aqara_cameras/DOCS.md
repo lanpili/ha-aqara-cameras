@@ -1,5 +1,15 @@
 # Aqara Cameras · Setup
 
+## 0.6.0 · G410 门铃声音和原生 RTSP / Doorbell sound and native RTSP
+
+「原生 RTSP」仅在国行 G410 返回有效状态后出现。开启会启动门铃自身的局域网视频服务，关闭后服务可能延迟停止。请勿映射到公网。安装不会修改状态；原只读状态和 P2P 开关保留。
+
+Native RTSP controls the camera's LAN server, not the P2P relay. Do not expose it to the Internet. Startup does not toggle it; shutdown may lag the reported setting.
+
+国行 `lumi.camera.acn017` 按实际回读提供室外机按铃音量、室内铃声音量（0–100%）和响铃次数（1–2 次）。每分钟查询，修改后重新读取，不自动试听。系统音量用于通话和提示音，报警音量是另一项。云端回读不等于现场试听。
+
+On acn017 only, valid readings expose outdoor press volume, indoor chime volume and ring count. Refresh once a minute and after commands. No automatic test sound. These do not change system or alarm volume.
+
 ## 0.5.0 · E1 自定义位置 / Named positions
 
 1. 等云台停止后，在「保存当前位置（输入名称）」中提交自定义名称。保存会查询设备最新上报的坐标，不移动镜头。同名覆盖；不同名新增。支持中文、日文、字母、数字，首字符为字母或数字，最多 32 字符，每台最多 100 个位置。

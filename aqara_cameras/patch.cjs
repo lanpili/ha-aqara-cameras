@@ -20,6 +20,8 @@ rewrite('index', (sub) => {
     `const client = createMQTTClient();
 trackDiscovery(client,cameras,process.env.DISCOVERY_SCOPE);
 const {createReadings,attributesFor,createPositionWriter,presetStore}=await import('../readings.mjs');
+const {api:chimeApi}=await import('./aqara.js');
+const isChime=t=>t.endsWith('/aq_outdoor_volume/set')||t.endsWith('/aq_indoor_volume/set')||t.endsWith('/aq_ring_count/set');
 const presets=presetStore(process.env.POSITION_SCOPE);
 const readings=createReadings(client,process.env.ENTITY_LANGUAGE,presets);
 `,
@@ -28,6 +30,14 @@ const readings=createReadings(client,process.env.ENTITY_LANGUAGE,presets);
     /client\.on\("message",\s*\(topic, msg\) => void executeCameraCommand\(topic, msg\)\.catch\(\(\) => \{\s*\}\)\);/g,
     `const sendPosition=createPositionWriter(writeAttr,presets,queryAttrs);
 client.on("message", (topic,msg,packet)=>{
+ if(topic.endsWith('/aq_native_rtsp/set')){
+   void readings.sendRtsp(cameraData,topic,msg,packet,writeAttr).catch(()=>console.warn('Native RTSP command failed'));
+   return;
+ }
+ if(isChime(topic)){
+   void readings.sendChime(cameraData,topic,msg,packet,chimeApi,writeAttr).then(ok=>{if(ok===false)console.warn('Chime change not confirmed')}).catch(()=>console.warn('Chime command failed'));
+   return;
+ }
  if(topic.endsWith('/aq_position/set')||topic.includes('/aq_preset_')){
    if(client.connected)void sendPosition(cameraData,topic,msg,packet).catch(()=>console.warn('PTZ coordinate write failed'));
    return;
@@ -38,11 +48,13 @@ client.on("message", (topic,msg,packet)=>{
   sub(
     'async function executeCameraCommand(topic, msg) {',
     `async function executeCameraCommand(topic, msg) {
+ if(isChime(topic)||topic.endsWith('/aq_native_rtsp/set'))return;
  if(topic.endsWith('/aq_position/set')||topic.includes('/aq_preset_'))return;`,
   );
   sub(
     'const events = await queryAttrs(EVENT_ATTRS, did);',
-    `const readingAttrs=attributesFor(cameraInfo.device.model,EVENT_ATTRS);
+    `void readings.pollChime(cameraInfo,chimeApi).catch(()=>console.warn('Chime query failed'));
+    const readingAttrs=attributesFor(cameraInfo.device.model,EVENT_ATTRS);
     const events = await queryAttrs(readingAttrs, did);
     if(events.code===0 && Array.isArray(events.result))readings.update(cameraInfo,events.result);`,
   );

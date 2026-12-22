@@ -1,3 +1,9 @@
+# 0.6.0
+
+- Add an independent native RTSP switch for acn017. Preserve the diagnostic sensor and P2P controls.
+
+- Add separate outdoor press volume, indoor chime volume and ring count for G410 acn017. Publish only confirmed readings, never optimistic command values.
+
 # 0.5.0
 
 - Save, overwrite, recall and delete named E1 positions. Expose saved coordinates for automations.

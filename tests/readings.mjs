@@ -295,3 +295,141 @@ try {
   fs.rmSync(folder, { recursive: true, force: true });
 }
 console.log('PASS: custom names, restart, recall, overwrite, delete, options, isolation');
+{
+  const d = { ...camera, device: { model: 'lumi.camera.acn017', did: 'fake' } };
+  let values = ['55', '2', '61'],
+    calls = 0;
+  const writes = [];
+  const conn = {
+    post: async (path, body) => {
+      calls++;
+      assert.equal(path, '/app/v1.0/lumi/res/query/by/resourceId');
+      assert.deepEqual(body.data, [
+        { options: ['1.10.85', '14.47.85', '14.181.85'], subjectId: 'fake' },
+      ]);
+      return {
+        data: {
+          code: 0,
+          result: body.data[0].options.map((resourceId, i) => ({
+            subjectId: 'fake',
+            resourceId,
+            value: values[i],
+          })),
+        },
+      };
+    },
+  };
+  let ctl = createReadings(client, 'zh');
+  sent.length = 0;
+  await ctl.pollChime(d, conn);
+  await ctl.pollChime(d, conn);
+  assert.equal(calls, 1);
+  const states6 = () => sent.filter((x) => x.topic.endsWith('/state')).map((x) => x.payload);
+  assert.deepEqual(states6(), ['55', '2', '61']);
+  const conf = sent.filter((x) => x.topic.endsWith('/config')).map((x) => JSON.parse(x.payload));
+  assert.deepEqual(
+    conf.map((x) => [x.name, x.min, x.max, x.optimistic]),
+    [
+      ['室内铃声音量', 0, 100, false],
+      ['响铃次数', 1, 2, false],
+      ['室外机按铃音量', 0, 100, false],
+    ],
+  );
+  await ctl.pollChime({ ...d, device: { model: 'lumi.camera.acn007', did: 'another' } }, conn);
+  assert.equal(calls, 1);
+  const send = (i, v, p = {}, ds = [d]) =>
+    ctl.sendChime(
+      ds,
+      conf[i].command_topic,
+      Buffer.from(v),
+      p,
+      conn,
+      async (...args) => writes.push(args),
+      async () => {},
+    );
+  await send(0, '101');
+  await send(1, '3');
+  await send(0, '40', { retain: true });
+  await send(0, '41', { dup: true });
+  await send(0, '40', {}, [d, d]);
+  assert.equal(writes.length, 0);
+  for (const bad of ['101.0', '42.01', '4e1', '42.']) await send(0, bad);
+  await send(1, '0.0');
+  await send(0, '42.0');
+  assert.deepEqual(writes, [['1.10.85', 42, 'fake']]);
+  assert.ok(!states6().includes('42'));
+  values = ['55', '1', '61'];
+  await send(1, '1');
+  assert.deepEqual(writes[1], ['assigned_bell_ring_time', 1, 'fake']);
+  assert.equal(states6().at(-1), '1');
+  assert.equal(conf[2].command_topic, 'homeassistant/number/mock_1/aq_outdoor_volume/set');
+  for (const bad of ['-1', '101', '9.9', 'NaN', '']) await send(2, bad);
+  await send(2, '23', { retain: true });
+  assert.equal(writes.length, 2);
+  values[2] = '60';
+  assert.equal(await send(2, '60'), true);
+  assert.deepEqual(writes[2], ['14.181.85', 60, 'fake']);
+  assert.equal(states6().at(-1), '60');
+  console.log('PASS: G410 chime readback, bounds, routing, isolation and no optimistic state');
+
+  ctl = createReadings(client, 'zh');
+  writes.length = 0;
+  const poll = ctl.pollChime(d, conn);
+  const queued = [send(0, '22'), send(1, '1'), send(0, '55')];
+  assert.equal(writes.length, 0);
+  await Promise.all([poll, ...queued]);
+  assert.deepEqual(writes, [['1.10.85', 55, 'fake'], ['assigned_bell_ring_time', 1, 'fake']]);
+
+  writes.length = 0;
+  values[1] = '3'; // Active command's readback revokes ring count.
+  const active = send(0, '55');
+  const pending = [send(1, '2'), send(2, '32'), send(2, '60')];
+  assert.equal(writes.length, 1);
+  await Promise.all([active, ...pending]);
+  assert.deepEqual(writes, [['1.10.85', 55, 'fake'], ['14.181.85', 60, 'fake']]);
+
+  writes.length = 0;
+  const outstanding = [send(0, '55'), send(2, '60')];
+  client.connected = false;
+  client.emit('close');
+  client.connected = true;
+  client.emit('connect');
+  await Promise.all(outstanding);
+  assert.deepEqual(writes, [['1.10.85', 55, 'fake']]);
+  console.log('PASS: chime poll and command queues, coalescing, capability loss and disconnect');
+}
+{
+  const d = { ...camera, device: { model: 'lumi.camera.acn017', did: 'demo-rt' } };
+  const ctl = createReadings(client, 'zh');
+  sent.length = 0;
+  const row = { attr: 'rtsp_enable', value: '0', subjectId: d.device.did };
+  const topic = 'homeassistant/switch/mock_1/aq_native_rtsp';
+  const state = () => sent.filter((x) => x.topic === topic + '/state').map((x) => x.payload);
+  ctl.update(d, [{ ...row, subjectId: 'different' }]);
+  ctl.update({ ...d, device: { ...d.device, model: 'lumi.camera.acn007' } }, [row]);
+  assert.deepEqual(state(), []);
+  ctl.update(d, [row]);
+  assert.deepEqual(state(), ['OFF']);
+  const cfg = JSON.parse(sent.find((x) => x.topic === topic + '/config').payload);
+  assert.equal(cfg.command_topic, topic + '/set');
+  assert.equal(cfg.optimistic, false);
+  assert.equal(cfg.retain, false);
+  const writes = [];
+  const send = (v, p = {}, ds = [d]) =>
+    ctl.sendRtsp(ds, cfg.command_topic, Buffer.from(v), p, async (...args) => writes.push(args));
+  await send('ON', { retain: true });
+  await send('ON', { dup: true });
+  await send('1');
+  await send('ON', {}, [d, d]);
+  assert.equal(writes.length, 0);
+  await send('ON');
+  assert.deepEqual(state(), ['OFF']);
+  ctl.update(d, [{ ...row, value: 1 }]);
+  assert.deepEqual(state(), ['OFF', 'ON']);
+  await send('OFF');
+  assert.deepEqual(writes, [
+    ['rtsp_enable', 1, 'demo-rt'],
+    ['rtsp_enable', 0, 'demo-rt'],
+  ]);
+  console.log('PASS: native RTSP isolated command, no write on discovery, confirmed state only');
+}
