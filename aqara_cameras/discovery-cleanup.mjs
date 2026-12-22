@@ -3,6 +3,42 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { keyOf } from './policy.mjs';
 
+const chineseNames = {
+  'Lens Obstruction Detection': '镜头遮挡检测',
+  'AI Sound Detection': '声音识别',
+  'Face Detection': '人脸识别',
+  'Human Detection': '人形侦测',
+  'Pets Detection': '宠物侦测',
+  'Vehicle Detection': '车辆侦测',
+  'Package Detection': '包裹侦测',
+  'Lingerer Detection': '逗留侦测',
+  'System Volume': '系统音量',
+  'Alarm Volume': '报警音量',
+  'Alarm Tone': '报警铃声',
+  'WiFi RSSI': '无线信号强度',
+  'WiFi Level': '无线信号等级',
+  'SD Card': '存储卡',
+  'Alarm Status': '报警状态',
+  'P2P Stream': 'P2P视频流',
+  'Human Tracking': '人形追踪',
+  'PTZ Cruise': '云台巡航',
+  Motion: '移动侦测',
+  Spotlight: '补光灯',
+  'SD Card Total': '存储卡总容量',
+  'SD Card Free': '存储卡可用容量',
+  'SD Card Status': '存储卡状态',
+  'SD Card Used': '存储卡使用率',
+  'RTSP Stream': 'RTSP 视频流',
+  'P2P RTSP Stream': 'P2P RTSP 视频流',
+  'Native RTSP Stream': '原生 RTSP 视频流',
+  'Live Snapshot URL': '实时抓拍地址',
+  'Talkback RTMP Stream': '对讲 RTMP 音频流',
+  'PTZ Left': '云台向左',
+  'PTZ Right': '云台向右',
+  'PTZ Up': '云台向上',
+  'PTZ Down': '云台向下',
+  'PTZ Stop': '云台停止',
+};
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 export const discoveryScope = (opts) =>
   hash(JSON.stringify([opts.area, opts.username, opts.mqtt_url, opts.mqtt_user]));
@@ -41,7 +77,7 @@ function ledger(path) {
   };
 }
 const configTopic =
-  /^homeassistant\/(?:sensor|binary_sensor|button|camera|number|switch|light|select)\/([a-zA-Z0-9_-]+)\/[a-zA-Z0-9_-]+\/config$/;
+  /^homeassistant\/(?:sensor|binary_sensor|event|button|camera|number|switch|light|select)\/([a-zA-Z0-9_-]+)\/[a-zA-Z0-9_-]+\/config$/;
 export const prepareWindow = 10000;
 // Even fire-and-forget status reports need a callback on a closing IPC channel.
 export function sendIPC(ipc, message, done = () => {}) {
@@ -53,7 +89,15 @@ export function sendIPC(ipc, message, done = () => {}) {
   }
 }
 // Journal only discovery topic names and content fingerprints, never snapshots or command/state payloads.
-export function trackDiscovery(client, cameras, scope, directory = '/data', notify, ipc = process) {
+export function trackDiscovery(
+  client,
+  cameras,
+  scope,
+  directory = '/data',
+  notify,
+  ipc = process,
+  language = process.env.ENTITY_LANGUAGE,
+) {
   notify ??= (journalFault) => sendIPC(ipc, { journalFault });
   const path = ledgerPath(scope, directory);
   const owned = new Map(cameras.map((c) => [c.did.replaceAll('.', '_'), c.did]));
@@ -117,11 +161,18 @@ export function trackDiscovery(client, cameras, scope, directory = '/data', noti
     const match = opts?.retain && typeof topic === 'string' && configTopic.exec(topic);
     const did = match && owned.get(match[1]);
     if (did && payload?.length) {
-      const device = JSON.parse(payload.toString()).device;
+      const config = JSON.parse(payload.toString());
+      const { device } = config;
       if (device?.identifiers?.length === 1 && device.identifiers[0] === did) {
         if (barrier) {
           if (callback) queueMicrotask(() => callback.call(this, Error('Discovery paused')));
           return this;
+        }
+        if (language === 'zh') {
+          if (Object.hasOwn(chineseNames, config.name)) config.name = chineseNames[config.name];
+          else if (config.name === device.name + ' Camera') config.name = device.name + ' 摄像头';
+          else if (config.name === device.name + ' Talkback') config.name = device.name + ' 对讲';
+          payload = JSON.stringify(config);
         }
         const digest = hash(payload),
           key = keyOf(did);
@@ -172,7 +223,8 @@ async function retained(client, topics, wait, { verify = false, retry = new Set(
   let complete, timer;
   const receive = (topic, message, packet) => {
     if (!topics.includes(topic)) return;
-    if (values.get(topic) !== 'changed') values.set(topic, packet.retain ? hash(message) : 'changed');
+    if (values.get(topic) !== 'changed')
+      values.set(topic, packet.retain ? hash(message) : 'changed');
     if (packet.retain && pending.delete(topic) && !pending.size) complete?.();
   };
   client.on('message', receive);

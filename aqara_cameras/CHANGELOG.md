@@ -1,3 +1,8 @@
+# 0.4.0
+
+- Add capability-based read-only telemetry and separate doorbell and detection events with last-seen timestamps.
+- Localize default MQTT entity names in Chinese or English. Track event discovery for scoped removal.
+
 # 0.3.0
 
 - Bundle an optional HA Core receiver and Companion microphone client. Native audio shares the opt-in controls and authenticated voice relay. Browser capture is still available over HTTPS.

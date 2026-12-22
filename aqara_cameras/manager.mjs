@@ -25,9 +25,12 @@ const nativeJS = fs.readFileSync('voice/native.js', 'utf8');
 const receiver = fs.readFileSync('native-receiver.tar.gz');
 const marker = '<!--NATIVE_CLIENT-->';
 const template = fs.readFileSync('ui.html', 'utf8');
-if (template.split(marker).length !== 2 || /<\/script/i.test(nativeJS)) throw Error('Native UI packaging failed');
-const page = template.replace(marker, () =>
-  `<script>${nativeJS}</script><p><a id="native-package" href="native-receiver.tar.gz" download>Aqara Cameras · HA Core</a></p>`,
+if (template.split(marker).length !== 2 || /<\/script/i.test(nativeJS))
+  throw Error('Native UI packaging failed');
+const page = template.replace(
+  marker,
+  () =>
+    `<script>${nativeJS}</script><p><a id="native-package" href="native-receiver.tar.gz" download>Aqara Cameras · HA Core</a></p>`,
 );
 const db = '/data/cameras.json';
 const csrf = randomBytes(24).toString('hex');
@@ -84,6 +87,11 @@ function launch(force = []) {
     MQTT_USER: opts.mqtt_user,
     MQTT_PASS: opts.mqtt_pass,
     POLL_INTERVAL: String(opts.poll_interval || 1),
+    ENTITY_LANGUAGE: ['zh', 'en'].includes(opts.entity_language)
+      ? opts.entity_language
+      : opts.area === 'CN'
+        ? 'zh'
+        : 'en',
     LOG_LEVEL: 'info',
     DISABLE_MQTT_WITH_HAUS: 'false',
     BRIDGE_HOST: '127.0.0.1',

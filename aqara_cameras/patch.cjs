@@ -2,7 +2,8 @@ const fs = require('node:fs');
 function rewrite(file, run) {
   let s = fs.readFileSync('dist/' + file + '.js', 'utf8');
   function sub(from, to, n = 1) {
-    const count = typeof from === 'string' ? s.split(from).length - 1 : [...s.matchAll(from)].length;
+    const count =
+      typeof from === 'string' ? s.split(from).length - 1 : [...s.matchAll(from)].length;
     if (count !== n) throw Error(`Unexpected ${file}: ${from} x${count}`);
     s = s.replace(from, to);
   }
@@ -17,7 +18,15 @@ rewrite('index', (sub) => {
   sub(
     'const client = createMQTTClient();',
     `const client = createMQTTClient();
-trackDiscovery(client,cameras,process.env.DISCOVERY_SCOPE);`,
+trackDiscovery(client,cameras,process.env.DISCOVERY_SCOPE);
+const {createReadings,extraAttrs}=await import('../readings.mjs');
+const readings=createReadings(client,process.env.ENTITY_LANGUAGE);
+const readingAttrs=[...new Set([...EVENT_ATTRS,...extraAttrs])];`,
+  );
+  sub(
+    'const events = await queryAttrs(EVENT_ATTRS, did);',
+    `const events = await queryAttrs(readingAttrs, did);
+    if(events.code===0 && Array.isArray(events.result))readings.update(cameraInfo,events.result);`,
   );
 
   sub(

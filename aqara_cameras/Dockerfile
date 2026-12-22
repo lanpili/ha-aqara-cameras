@@ -18,6 +18,6 @@ COPY --from=build /work/native-receiver.tar.gz ./
 COPY voice/relay.mjs voice/test.mjs voice/native.js ./voice/
 RUN node --check voice/native.js
 RUN node --check voice/relay.mjs && timeout 30 node voice/test.mjs
-COPY discovery-cleanup.mjs patch.cjs policy.mjs manager.mjs ui.html test.mjs ./
+COPY readings.mjs discovery-cleanup.mjs patch.cjs policy.mjs manager.mjs ui.html test.mjs ./
 RUN node --check discovery-cleanup.mjs && node test.mjs && node patch.cjs && node --check manager.mjs && node --check dist/index.js && node --check dist/http-server.js && node --check dist/motion.js && node --check dist/rtmp.js
 CMD ["node", "manager.mjs"]

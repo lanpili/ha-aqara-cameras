@@ -2,7 +2,7 @@ name: "Aqara Cameras"
 url: "https://github.com/lanpili/ha-aqara-cameras"
 slug: aqara_cameras
 description: "打开 Web 界面选择摄像头、设置可选 IP 和语音对讲。"
-version: "0.3.0"
+version: "0.4.0"
 arch: [amd64]
 init: false
 startup: services
@@ -24,6 +24,7 @@ options:
   mqtt_user: ""
   mqtt_pass: ""
   poll_interval: 1
+  entity_language: auto
 schema:
   username: str
   password: password
@@ -32,3 +33,4 @@ schema:
   mqtt_user: str
   mqtt_pass: password
   poll_interval: int(1,300)
+  entity_language: list(auto|zh|en)?

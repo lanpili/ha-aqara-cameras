@@ -1,5 +1,17 @@
 # Aqara Cameras · Setup
 
+## 设备数据与中文实体（0.4.0）
+
+应用配置 `entity_language` 可选 `auto`、`zh`、`en`。默认 `auto`：中国区使用中文，其他区域使用英文。仅改变 MQTT 默认显示名称，保留已有唯一标识和用户自定义名称。管理界面的语言设置独立。
+
+仅对已选择的摄像头发布实际返回的只读数据，包括固件版本、电量、摄像头音量、温度报警与防拆设置、按铃推送及录像、休眠、指示灯、人脸和宠物相关设置。开关状态不等于报警事件。不会修改设备或自动发送手机通知。
+
+按铃、人形、宠物、人脸、车辆和包裹事件按实际返回分别提供事件实体及上次时间，不发布识别内容。使用原有轮询；初次读数只建立基准。重复、过期或乱序记录不触发事件；同一轮询间隔内的多次动作可能合并。自动化请过滤不可用、未知、恢复状态。
+
+## Read-only monitoring
+
+Choose `entity_language: zh` or `en` to override the regional default. The original discovery identifiers are unchanged. The additional readings use the existing cloud poll. Event entities publish only a newer timestamp up to 60 seconds old, never a retained event. The first sample establishes a baseline. Repeated presses between polls can coalesce. No automatic notifications, face payloads or new device writes. Existing 0.3.0 audio clients do not need to be replaced for these readings.
+
 Use **Configuration** for account settings. Use **Open Web UI** to pick cameras. The app expects the default Supervisor network and an accessible MQTT broker with discovery enabled in Home Assistant.
 
 | Option | Meaning |
