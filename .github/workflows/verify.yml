@@ -1,0 +1,21 @@
+name: Verify app
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test device policy, manager and UI
+        run: |
+          node aqara_cameras/test.mjs
+          node --experimental-vm-modules tests/manager.mjs
+          node tests/ui.mjs
+          node tests/privacy.mjs
+          node --check aqara_cameras/manager.mjs
+      - name: Build amd64 image and check patched modules
+        run: docker build --pull --tag aqara-cameras:test ./aqara_cameras

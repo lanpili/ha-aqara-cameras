@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  /><title>Aqara 摄像头</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f6fa;
+      --card: white;
+      --ink: #172338;
+      --muted: #58687e;
+      --line: #dce2ed;
+      --blue: #0765d6;
+      --good: #097350;
+      --bad: #ac491b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11151c;
+        --card: #1e2530;
+        --ink: #eef2f9;
+        --muted: #adb9cd;
+        --line: #384255;
+        --blue: #77b6ff;
+        --good: #69dcaf;
+        --bad: #ffc08c;
+      }
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        15px/1.5 system-ui,
+        sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    main {
+      max-width: 720px;
+      margin: auto;
+      padding: 26px 16px 50px;
+    }
+    h1 {
+      font-size: 25px;
+      line-height: 1.2;
+      font-weight: 690;
+      margin: 0;
+    }
+    p,
+    small {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 6px 0;
+    }
+    button,
+    input {
+      font: inherit;
+      touch-action: manipulation;
+    }
+    button {
+      color: var(--blue);
+      background: none;
+      border: 0;
+      font-weight: 600;
+      min-height: 44px;
+      cursor: pointer;
+      border-radius: 13px;
+      padding: 8px 10px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    header,
+    .row,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    article {
+      background: var(--card);
+      padding: 16px;
+      border-radius: 19px;
+      margin: 13px 0;
+      border: 1px solid var(--line);
+    }
+    article:has(input:checked) {
+      border-color: color-mix(in srgb, var(--blue) 47%, var(--line));
+    }
+    strong {
+      font-weight: 630;
+      font-size: 17px;
+      overflow-wrap: anywhere;
+    }
+    small {
+      display: block;
+      margin: 3px 0;
+    }
+    label.row {
+      cursor: pointer;
+      min-height: 50px;
+    }
+    input[type='checkbox'] {
+      appearance: none;
+      margin: 0;
+      width: 49px;
+      height: 30px;
+      flex: none;
+      border-radius: 20px;
+      background: #9099a7;
+      cursor: pointer;
+      transition: background 0.16s;
+    }
+    input[type='checkbox']:before {
+      display: block;
+      content: '';
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      margin: 3px;
+      background: white;
+      box-shadow: 0 1px 4px #0003;
+      transition: transform 0.16s;
+    }
+    input:checked {
+      background: #0878ef;
+    }
+    input:checked:before {
+      transform: translateX(19px);
+    }
+    .addr {
+      margin-top: 11px;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      font-size: 14px;
+    }
+    .addr input {
+      width: 0;
+      min-width: 0;
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      padding: 9px 11px;
+      min-height: 44px;
+      font-size: 16px;
+      border-radius: 11px;
+    }
+    details {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    code {
+      display: block;
+      user-select: all;
+      overflow-wrap: anywhere;
+      padding: 6px 0;
+    }
+    .ok {
+      color: var(--good);
+    }
+    .warn {
+      color: var(--bad);
+    }
+    footer {
+      background: var(--bg);
+      position: sticky;
+      bottom: 0;
+      padding: 10px 0;
+    }
+    #save {
+      background: #0766d5;
+      color: white;
+      padding-inline: 20px;
+      white-space: nowrap;
+    }
+    #msg {
+      font-size: 13px;
+    }
+    #refresh {
+      flex: none;
+    }
+  </style>
+  <main>
+    <header>
+      <h1 id="title">Aqara 摄像头</h1>
+      <button id="refresh">刷新设备</button>
+    </header>
+    <p id="summary">正在读取账号设备…</p>
+    <section id="list"></section>
+    <p id="hint">
+      IP 留空时自动尝试 P2P；手动填写时请使用摄像头的局域网 IPv4 地址。新发现的设备默认关闭。
+    </p>
+    <p id="warn">
+      保存更改会短暂中断已接入的视频，不会重启家庭助理。取消接入不会删除 HA 中已有的实体。
+    </p>
+    <footer><span id="msg" role="status"></span><button id="save" disabled>保存并应用</button></footer>
+  </main>
+  <template id="card"
+    ><article>
+      <label class="row"
+        ><div><strong></strong><small></small></div>
+        <input type="checkbox" role="switch" /></label
+      ><label class="addr"
+        ><span>IP 地址</span
+        ><input type="text" maxlength="15" placeholder="自动 · P2P" inputmode="url" autocomplete="off"
+      /></label>
+      <details>
+        <summary>HA 本机视频地址</summary>
+        <code></code>
+      </details></article
+  ></template>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const lang = navigator.language.split('-')[0],
+      locale = ['zh', 'en', 'ja'].includes(lang) ? lang : 'en';
+    const messages = {
+      title: ['Aqara 摄像头', 'Aqara Cameras', 'Aqara カメラ'],
+      refresh: ['刷新设备', 'Refresh devices', '一覧を更新'],
+      summary: ['正在读取账号设备…', 'Loading cameras…', 'カメラを取得中…'],
+      hint: [
+        'IP 留空时自动尝试 P2P；手动填写时请使用摄像头的局域网 IPv4 地址。新发现的设备默认关闭。',
+        'Leave the IP blank for automatic P2P, or enter the camera’s private IPv4 address. New cameras are off by default.',
+        '空欄で P2P を自動検出します。手動接続にはカメラのプライベート IPv4 アドレスを入力してください。新しいカメラは初期状態でオフです。',
+      ],
+      warn: [
+        '保存更改会短暂中断已接入的视频，不会重启家庭助理。取消接入不会删除 HA 中已有的实体。',
+        'Applying changes briefly interrupts streams. Disabling a camera does not remove existing HA entities.',
+        '変更を適用すると映像が一時中断します。無効にしても HA の既存エンティティは削除されません。',
+      ],
+      save: ['保存并应用', 'Save and apply', '保存して適用'],
+      address: ['IP 地址', 'IP address', 'IP アドレス'],
+      auto: ['自动 · P2P', 'Auto · P2P', '自動 · P2P'],
+      stream: ['HA 本机视频地址', 'Stream URL for HA on this host', 'HA 本体用の映像 URL'],
+      video: ['视频已连接', 'Video connected', '映像受信中'],
+      linked: ['已连接，等待画面', 'Waiting for video', '映像待機中'],
+      waiting: ['正在连接', 'Connecting', '接続中'],
+      paused: ['拉流已暂停', 'Stream paused', '一時停止'],
+      retry: ['等待重连', 'Reconnecting', '再接続中'],
+      disabled: ['未接入', 'Disabled', '無効'],
+      missing: ['账号未发现', 'Not in account', 'アカウントにありません'],
+      dirty: ['有未保存的修改', 'Unsaved changes', '未保存の変更があります'],
+      changed: [
+        '设备列表已更新，请重新加载',
+        'Device list changed. Reload the page.',
+        '一覧が変更されました。再読み込みしてください。',
+      ],
+      busy: ['正在同步…', 'Syncing…', '同期中…'],
+      cloud: [
+        '云端离线，拉流已暂停。请检查账号和地区后刷新。',
+        'Cloud offline. Streams paused. Check your account and region, then refresh.',
+        'クラウド未接続のため映像は一時停止中です。アカウントと地域を確認して更新してください。',
+      ],
+      ok: ['　MQTT 已连接', ' · MQTT connected', ' · MQTT 接続済み'],
+      connecting: ['　MQTT 连接中', ' · MQTT connecting', ' · MQTT 接続中'],
+      lost: ['连接中断，正在重试', 'Connection lost. Retrying…', '再接続を試みています…'],
+      saving: ['正在处理…', 'Working…', '処理中…'],
+      bad: [
+        '请检查 IP 格式和重复地址',
+        'Check for invalid or duplicate IPs.',
+        'IP の形式と重複をご確認ください。',
+      ],
+      conflict: [
+        '设备已变更，请重新加载',
+        'Reload to get the updated list.',
+        '一覧を再読み込みしてください。',
+      ],
+      failure: ['未完成，请刷新后重试', 'Refresh and try again.', '更新してから再試行してください。'],
+      saved: ['已保存，正在更新连接', 'Saved. Updating connections…', '保存しました。接続を更新中…'],
+      updated: ['设备列表已刷新', 'List refreshed', '一覧を更新しました'],
+      unknown: [
+        '请刷新确认保存状态',
+        'Reload to confirm whether changes were saved.',
+        '再読み込みして保存状態を確認してください。',
+      ],
+      count: ['已接入 {n} 台', 'Enabled: {n}', '有効: {n} 台'],
+    };
+    const labels = Object.fromEntries(
+      Object.entries(messages).map(([key, strings]) => [
+        key,
+        strings[['zh', 'en', 'ja'].indexOf(locale)],
+      ]),
+    );
+    document.documentElement.lang = locale;
+    document.title = labels.title;
+    for (const id of ['title', 'refresh', 'summary', 'hint', 'warn', 'save'])
+      $(id).textContent = labels[id];
+    const template = $('card').content;
+    template.querySelector('.addr span').textContent = labels.address;
+    template.querySelector('[type=text]').placeholder = labels.auto;
+    template.querySelector('summary').textContent = labels.stream;
+    let state,
+      dirty = false,
+      lock = false,
+      epoch = 0;
+    const cards = new Map();
+    function mark() {
+      dirty = true;
+      $('msg').textContent = labels.dirty;
+      buttons();
+    }
+    function buttons() {
+      $('save').disabled = lock || !dirty || !state?.cloud || state.busy || !!state.conflict;
+      $('refresh').disabled = lock || !state || state.busy || (dirty && state.cloud);
+      for (const c of cards.values()) {
+        for (const n of c.querySelectorAll('input'))
+          n.disabled = lock || !state.cloud || !!state.conflict;
+      }
+    }
+    function paint(s, reset = false) {
+      if (state && state.csrf !== s.csrf) {
+        // The manager restarted, possibly with a different account.
+        ++epoch;
+        reset = true;
+        dirty = false;
+        $('msg').textContent = '';
+      }
+      if (!reset && dirty && state.revision !== s.revision) {
+        $('msg').textContent = labels.changed;
+        // Keep the draft and its revision, but never freeze live status during an outage.
+        s = {
+          ...s,
+          conflict: true,
+          revision: state.revision,
+          rows: state.rows.map(
+            (r) => s.rows.find((x) => x.key === r.key) || { ...r, status: 'missing' },
+          ),
+        };
+      }
+      if (reset || !state || state.revision !== s.revision) {
+        $('list').replaceChildren();
+        cards.clear();
+        for (const row of s.rows) {
+          const c = $('card').content.firstElementChild.cloneNode(true);
+          c.querySelector('strong').textContent = row.name;
+          c.querySelector('[type=checkbox]').checked = row.enabled;
+          c.querySelector('[type=text]').value = row.ip;
+          c.addEventListener('input', mark);
+          c.querySelector('code').textContent = 'rtsp://127.0.0.1:' + row.port + '/live/' + row.slug;
+          cards.set(row.key, c);
+          $('list').append(c);
+        }
+      }
+      state = s;
+      $('summary').textContent = s.busy
+        ? labels.busy
+        : !s.cloud
+          ? labels.cloud
+          : labels.count.replace(
+              '{n}',
+              `${s.rows.filter((x) => x.enabled).length} / ${s.rows.length}`,
+            ) + (s.worker ? (s.mqtt ? labels.ok : labels.connecting) : '');
+      for (const r of s.rows) {
+        const c = cards.get(r.key),
+          n = c.querySelector('small');
+        n.textContent = r.model + ' · ' + labels[r.status];
+        n.className =
+          r.status === 'video' ? 'ok' : ['retry', 'missing'].includes(r.status) ? 'warn' : '';
+        c.querySelector('details').hidden = !r.enabled;
+      }
+      buttons();
+    }
+    async function read() {
+      const id = epoch;
+      if (lock) return;
+      try {
+        const r = await fetch('state', { cache: 'no-store' });
+        if (!r.ok) throw Error();
+        const x = await r.json();
+        if (id === epoch && !lock) paint(x);
+      } catch {
+        $('summary').textContent = labels.lost;
+      }
+    }
+    async function action(cmd) {
+      if (lock || !state) return;
+      lock = true;
+      ++epoch;
+      buttons();
+      $('msg').textContent = labels.saving;
+      try {
+        const rows = state.rows.map(({ key }) => {
+          const c = cards.get(key);
+          return {
+            key,
+            enabled: c.querySelector('[type=checkbox]').checked,
+            ip: c.querySelector('[type=text]').value.trim(),
+          };
+        });
+        const r = await fetch(cmd, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Camera-Csrf': state.csrf },
+          body: JSON.stringify({ revision: state.revision, rows }),
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          if (d.cloud === false && Array.isArray(d.rows)) paint(d);
+          $('msg').textContent =
+            r.status === 422 ? labels.bad : r.status === 409 ? labels.conflict : labels.failure;
+          return;
+        }
+        if (cmd === 'refresh' && dirty) {
+          $('msg').textContent = labels.dirty;
+          paint(d);
+        } else {
+          dirty = false;
+          paint(d, true);
+          $('msg').textContent = cmd === 'apply' ? labels.saved : labels.updated;
+        }
+      } catch {
+        $('msg').textContent = labels.unknown;
+      } finally {
+        lock = false;
+        buttons();
+      }
+    }
+    $('save').onclick = () => action('apply');
+    $('refresh').onclick = () => action('refresh');
+    read();
+    setInterval(read, 3500);
+  </script>
+</html>

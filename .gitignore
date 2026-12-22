@@ -1,0 +1,17 @@
+.env*
+*.log
+*.pem
+*.key
+*.sqlite*
+*.db
+*.jpg
+*.png
+*.mp4
+*.tgz
+*.zip
+options.json
+cameras.json
+node_modules/
+data/
+__pycache__/
+.DS_Store

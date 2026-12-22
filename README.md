@@ -1,0 +1,35 @@
+# Aqara Cameras for Home Assistant
+
+[中文](#中文) · [日本語](#日本語) · [App guide](aqara_cameras/DOCS.md) · [CI](https://github.com/lanpili/ha-aqara-cameras/actions/workflows/verify.yml)
+
+Select individual Aqara cameras and give each one an optional LAN IPv4 address. A camera stays off until you enable it. Renaming a camera, including a camera with a non-Latin name, does not change its local RTSP address.
+
+**Experimental · Home Assistant OS · amd64 only.** This is an unofficial Home Assistant **app**, not a HACS integration. The web interface follows the browser language (English, Japanese or Chinese). It uses Aqara cloud authentication and discovery; the media bridge runs on the HA host. It is not an offline solution.
+
+[Add this app repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flanpili%2Fha-aqara-cameras)
+
+1. In **Settings → Apps → App store → ⋮ → Repositories**, add `https://github.com/lanpili/ha-aqara-cameras`. Install **Aqara Cameras**. The first install builds locally and requires internet access.
+2. In **Configuration**, set the account, region and MQTT broker. Start the app, then choose **Open Web UI**. Select a single camera first. Leave IP blank for P2P discovery, or enter a private IPv4 address reachable from HA. Select **Save and apply**.
+3. Expand **Stream URL for HA on this host**. Copy the URL into the **Stream source** field of [Generic Camera](https://www.home-assistant.io/integrations/generic/) in Home Assistant. MQTT camera entities alone may only show snapshots. Check that playback advances.
+
+| Device | What to expect |
+| --- | --- |
+| Camera E1 | An earlier local build was tested with video, audio and MQTT PTZ controls. The public build uses different stream addresses. |
+| Doorbell Camera Hub G410 | Experimental. Discovery is not proof of live video. Off-site P2P can time out; keep working native RTSP streams. |
+| Other models | Not verified. Capabilities vary by firmware, account and region. |
+
+Do not run this and another bridge for the same devices at the same time. Changing selection restarts the shared worker, interrupting **all** its streams briefly. Deselecting a camera does not delete existing MQTT entities. See [configuration, privacy and troubleshooting](aqara_cameras/DOCS.md).
+
+## 中文
+
+适用于 **amd64 的 Home Assistant OS 应用**，不是 HACS 集成。进入「设置 → 应用 → 应用商店 → 右上角 ⋮ → 仓库」，添加 `https://github.com/lanpili/ha-aqara-cameras`，安装 **Aqara Cameras**。在「配置」填写 Aqara 账号、所属地区和 MQTT 信息，启动后点「打开 Web 界面」。新设备默认关闭，按需选择，IP 可留空或填写 HA 可达的局域网 IPv4。保存后展开「HA 本机视频地址」，复制到「通用摄像头」的视频流来源。需要云端登录；异地 P2P 不保证连接成功。修改选择会短暂中断所有已接入的视频。请保留现有可用的原生 RTSP。
+
+## 日本語
+
+**amd64 の Home Assistant OS 用アプリ**です。HACS 用ではありません。「設定 → アプリ → アプリストア → ⋮ → リポジトリ」で `https://github.com/lanpili/ha-aqara-cameras` を追加し、**Aqara Cameras** をインストールします。設定で Aqara アカウント、登録地域、MQTT 接続先を指定し、起動後に Web UI を開きます。カメラごとに有効にし、IP は空欄にするか、HA から到達できるプライベート IPv4 を指定してください。保存後、「HA 本体用の映像 URL」を Generic Camera のストリームソースに設定します。クラウド認証が必要です。遠隔地での P2P 接続は保証されません。設定の反映時に全映像が一時中断します。
+
+## Development and attribution
+
+Run `node aqara_cameras/test.mjs`, `node --experimental-vm-modules tests/manager.mjs`, `node tests/privacy.mjs`, `node tests/ui.mjs` and `docker build -t aqara-cameras:test ./aqara_cameras`. CI checks the policies and UI, compiles the native bridge and checks the patches against the pinned upstream image. It does not authenticate to a real camera.
+
+Based on [resonaura/aqara-g5pro-mqtt](https://github.com/resonaura/aqara-g5pro-mqtt/tree/737878c0b3bd153d29551995d366afd5d7885fe2), version 1.6.42, by Andrii Vynohradov. This repository adds a selection manager, stable mappings, a multilingual UI and build-time changes to device filtering and listener addresses. It is not affiliated with Aqara or Home Assistant. [MIT](LICENSE) · [Third-party notices](aqara_cameras/THIRD_PARTY_NOTICES).

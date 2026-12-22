@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!LICENSE
+!THIRD_PARTY_NOTICES
+!patch.cjs
+!policy.mjs
+!manager.mjs
+!ui.html
+!test.mjs

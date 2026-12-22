@@ -1,0 +1,72 @@
+const fs = require('node:fs');
+function rewrite(file, run) {
+  let s = fs.readFileSync('dist/' + file + '.js', 'utf8');
+  function sub(from, to, n = 1) {
+    const count = typeof from === 'string' ? s.split(from).length - 1 : [...s.matchAll(from)].length;
+    if (count !== n) throw Error(`Unexpected ${file}: ${from} x${count}`);
+    s = s.replace(from, to);
+  }
+  run(sub);
+  fs.writeFileSync('dist/' + file + '.js', s);
+}
+rewrite('index', (sub) => {
+  sub(
+    'let cameras = await getCameras();',
+    `const {select,keyOf}=await import('../policy.mjs');
+const optionsByKey=JSON.parse(process.env.CAMERA_POLICY);const rowFor=did=>optionsByKey.find(r=>r.key===keyOf(did));
+const report=(did,status)=>process.send?.({key:keyOf(did),status});
+let cameras = select(optionsByKey,await getCameras());`,
+  );
+  sub(/\bcameras = await getCameras\(\);/g, 'cameras = select(optionsByKey,await getCameras());');
+  sub(
+    /const savedPortMap = readRTSPPortMap\(\);[\s\S]*?(?=const rtspPortEntries = new Map)/g,
+    `const slugMap=Object.fromEntries(cameras.map(c=>[c.did,rowFor(c.did).slug]));
+const rtspPorts=cameraData.map(c=>rowFor(c.device.did).port);\n`,
+  );
+  sub(
+    'const initialSavedP2pState = await loadP2PState();',
+    `const initialSavedP2pState=await loadP2PState();
+ for(const cam of cameraData){const did=cam.device.did;if(!(did in initialSavedP2pState)||JSON.parse(process.env.FORCE_START||'[]').includes(keyOf(did))){initialSavedP2pState[did]=true;await saveP2PState(did,true)}else if(!initialSavedP2pState[did]) report(did,'paused')}`,
+  );
+  sub(
+    'const savedP2pState = await loadP2PState();',
+    `const savedP2pState=await loadP2PState();for(const c of cameraData){if(!(c.device.did in savedP2pState)||JSON.parse(process.env.FORCE_START||'[]').includes(keyOf(c.device.did)))savedP2pState[c.device.did]=true}`,
+  );
+  sub('cameraInfo.device.ip = ip;', `report(cameraInfo.device.did,'linked');`);
+  sub(
+    /if \(cameraInfo\.bridge\)\s*await cameraInfo\.bridge\.reconnect\(signal\);/g,
+    `if(cameraInfo.bridge){cameraInfo.bridge.cameraIp=rowFor(did).ip||null;await cameraInfo.bridge.reconnect(signal)}`,
+  );
+  sub(
+    'bridge.on("unhealthy", () => {',
+    `bridge.on("unhealthy", () => {report(cameraInfo.device.did,'retry');`,
+  );
+  sub(
+    'bridge.on("keyframe", (codec) => {',
+    `bridge.on("keyframe", (codec) => {report(cameraInfo.device.did,'video');`,
+  );
+  sub(
+    'if (cameraInfo.snapshotter !== snap)',
+    `if(cameraInfo.snapshotter===snap)report(cameraInfo.device.did,'video');if (cameraInfo.snapshotter !== snap)`,
+  );
+  sub(
+    'await saveP2PState(cameraInfo.device.did, false);',
+    `await saveP2PState(cameraInfo.device.did, false);report(cameraInfo.device.did,'paused');`,
+  );
+  sub(
+    'await saveP2PState(cameraInfo.device.did, true);',
+    `await saveP2PState(cameraInfo.device.did, true);report(cameraInfo.device.did,'waiting');`,
+  );
+  sub(
+    /client\.on\(\s*"connect",/g,
+    `if(client.connected)process.send?.({mqtt:true});client.on('connect',()=>process.send?.({mqtt:true}));client.on('close',()=>process.send?.({mqtt:false}));client.on("connect",`,
+  );
+});
+rewrite('motion', (sub) => sub('unique_id: "motion"', `unique_id: mqttDevice.id+'_motion'`));
+rewrite('http-server', (sub) =>
+  sub('srv.listen(this.port, "0.0.0.0",', 'srv.listen(this.port, "127.0.0.1",'),
+);
+rewrite('rtmp', (sub) => {
+  sub('this.server.listen(this.port);', `this.server.listen(this.port,'127.0.0.1');`);
+  sub('this.server.listen(this.port, () => {', `this.server.listen(this.port,'127.0.0.1', () => {`);
+});

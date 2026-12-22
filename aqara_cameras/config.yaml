@@ -1,0 +1,34 @@
+name: "Aqara Cameras"
+url: "https://github.com/lanpili/ha-aqara-cameras"
+slug: aqara_cameras
+description: "打开 Web 界面选择摄像头、设置可选 IP 和查看连接状态。"
+version: "0.1.0"
+arch: [amd64]
+init: false
+startup: services
+boot: manual
+backup: cold
+backup_exclude:
+  - "frames/*"
+host_network: true
+apparmor: true
+ingress: true
+ingress_port: 18737
+panel_icon: mdi:cctv
+panel_title: Aqara 摄像头
+options:
+  username: ""
+  password: ""
+  area: "CN"
+  mqtt_url: "mqtt://core-mosquitto:1883"
+  mqtt_user: ""
+  mqtt_pass: ""
+  poll_interval: 1
+schema:
+  username: str
+  password: password
+  area: list(CN|EU|US|RU|KR|JP|AU|OTHER)
+  mqtt_url: str
+  mqtt_user: str
+  mqtt_pass: password
+  poll_interval: int(1,300)
