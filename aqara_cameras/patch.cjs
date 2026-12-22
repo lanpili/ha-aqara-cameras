@@ -19,13 +19,31 @@ rewrite('index', (sub) => {
     'const client = createMQTTClient();',
     `const client = createMQTTClient();
 trackDiscovery(client,cameras,process.env.DISCOVERY_SCOPE);
-const {createReadings,extraAttrs}=await import('../readings.mjs');
-const readings=createReadings(client,process.env.ENTITY_LANGUAGE);
-const readingAttrs=[...new Set([...EVENT_ATTRS,...extraAttrs])];`,
+const {createReadings,attributesFor,createPositionWriter,presetStore}=await import('../readings.mjs');
+const presets=presetStore(process.env.POSITION_SCOPE);
+const readings=createReadings(client,process.env.ENTITY_LANGUAGE,presets);
+`,
+  );
+  sub(
+    /client\.on\("message",\s*\(topic, msg\) => void executeCameraCommand\(topic, msg\)\.catch\(\(\) => \{\s*\}\)\);/g,
+    `const sendPosition=createPositionWriter(writeAttr,presets,queryAttrs);
+client.on("message", (topic,msg,packet)=>{
+ if(topic.endsWith('/aq_position/set')||topic.includes('/aq_preset_')){
+   if(client.connected)void sendPosition(cameraData,topic,msg,packet).catch(()=>console.warn('PTZ coordinate write failed'));
+   return;
+ }
+ void executeCameraCommand(topic,msg).catch(()=>{});
+});`,
+  );
+  sub(
+    'async function executeCameraCommand(topic, msg) {',
+    `async function executeCameraCommand(topic, msg) {
+ if(topic.endsWith('/aq_position/set')||topic.includes('/aq_preset_'))return;`,
   );
   sub(
     'const events = await queryAttrs(EVENT_ATTRS, did);',
-    `const events = await queryAttrs(readingAttrs, did);
+    `const readingAttrs=attributesFor(cameraInfo.device.model,EVENT_ATTRS);
+    const events = await queryAttrs(readingAttrs, did);
     if(events.code===0 && Array.isArray(events.result))readings.update(cameraInfo,events.result);`,
   );
 

@@ -97,6 +97,7 @@ function launch(force = []) {
     BRIDGE_HOST: '127.0.0.1',
     RTSP_PORT: '8660',
     DISCOVERY_SCOPE: discoveryScope(opts),
+    POSITION_SCOPE: scope,
     CAMERA_POLICY: JSON.stringify(rows),
     FORCE_START: JSON.stringify(force),
   };

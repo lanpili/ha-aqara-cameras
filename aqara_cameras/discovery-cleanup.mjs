@@ -77,7 +77,7 @@ function ledger(path) {
   };
 }
 const configTopic =
-  /^homeassistant\/(?:sensor|binary_sensor|event|button|camera|number|switch|light|select)\/([a-zA-Z0-9_-]+)\/[a-zA-Z0-9_-]+\/config$/;
+  /^homeassistant\/(?:sensor|binary_sensor|event|button|camera|number|switch|light|select|text)\/([a-zA-Z0-9_-]+)\/[a-zA-Z0-9_-]+\/config$/;
 export const prepareWindow = 10000;
 // Even fire-and-forget status reports need a callback on a closing IPC channel.
 export function sendIPC(ipc, message, done = () => {}) {

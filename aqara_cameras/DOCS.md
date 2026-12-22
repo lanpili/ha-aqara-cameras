@@ -1,5 +1,26 @@
 # Aqara Cameras · Setup
 
+## 0.5.0 · E1 自定义位置 / Named positions
+
+1. 等云台停止后，在「保存当前位置（输入名称）」中提交自定义名称。保存会查询设备最新上报的坐标，不移动镜头。同名覆盖；不同名新增。支持中文、日文、字母、数字，首字符为字母或数字，最多 32 字符，每台最多 100 个位置。
+2. 「已保存位置」状态为数量，`positions` 属性为名称到 `X,Y` 的映射。请在此确认保存结果。自动化用 `select.select_option`，目标为「前往已保存位置」，`option` 填名称。该下拉框用于发命令，不代表镜头已到达。
+3. 在「删除位置（输入名称）」提交完整名称即可删除。不会修改 Matter 预置位。仅在应用数据目录 `/data` 按区域、账号和设备隔离保存。位置名称和坐标也会同步到 MQTT 和 HA；避免使用敏感名称。
+
+Save by name after motion stops. Reusing a name overwrites it. Recall with `select.select_option` by name; the count sensor exposes a `positions` dictionary for automations. Enter the exact name in Delete to remove it. Up to 100 names per camera. This does not import or edit vendor presets.
+
+## 0.5.0 · E1 云台坐标定位 / Absolute position
+
+仅 E1 (acn007) 返回有效坐标后显示「云台坐标定位 X,Y」。填入两个整数，用半角逗号分隔，例如 `-30,10`。提交即移动；X 范围 -175～175，Y 范围 -15～52。等待实际位置更新后再操作，连续命令在前一条执行期间和结束后 1.5 秒内会被忽略。回读可能有偏差。不会自动保存或覆盖预置位。只向可信用户开放设备控制与 MQTT 权限。
+
+Submit an integer pair (X from -175 to 175, Y from -15 to 52) to move the E1. Wait for actual position feedback; movement can round to a nearby position. Overlapping, duplicate-flagged and retained deliveries are ignored. This control does not modify presets.
+
+## 0.5.0 · 扩展只读数据 / Extended readings
+
+仅对已选的 G410 (acn017) 和 E1 (acn007) 查询额外属性。只展示设备实际返回的有效值。诊断中的开关表示云端报告的配置，不保证硬件支持。音量字段不等同于室内机、室外机音量；未确认的枚举与时间单位按原始值显示。录像模式和云台位置只提取指定数字，不保存原始响应。防拆事件与按铃独立，不会自动推送。
+
+For selected acn017 and acn007 cameras, additional read-only attributes share the existing event query. Returned flags are not hardware guarantees. Raw values have no inferred units or chime assignment. Only allowlisted numeric components of recording and PTZ data are published. The first tamper timestamp is a baseline, not an alert.
+
+
 ## 设备数据与中文实体（0.4.0）
 
 应用配置 `entity_language` 可选 `auto`、`zh`、`en`。默认 `auto`：中国区使用中文，其他区域使用英文。仅改变 MQTT 默认显示名称，保留已有唯一标识和用户自定义名称。管理界面的语言设置独立。

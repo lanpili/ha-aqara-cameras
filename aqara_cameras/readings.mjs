@@ -1,3 +1,146 @@
+import fs from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+const presetTopic = (id, op) =>
+  `homeassistant/${op === 'go' ? 'select' : 'text'}/${id}/aq_preset_${op}/set`;
+function validName(n) {
+  return (
+    typeof n === 'string' &&
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]{0,31}$/u.test(n) &&
+    n === n.trim() &&
+    !['unknown', 'unavailable', 'none', 'constructor', 'prototype', 'tostring'].includes(
+      n.toLowerCase(),
+    )
+  );
+}
+export function presetStore(scope, dir = '/data') {
+  if (!/^[a-f0-9]{64}$/.test(scope)) throw Error('invalid scope');
+  const cache = new Map();
+  function load(path) {
+    const rows = JSON.parse(fs.readFileSync(path, 'utf8'));
+    if (
+      !Array.isArray(rows) ||
+      rows.length > 100 ||
+      !rows.every(
+        (x) =>
+          Array.isArray(x) &&
+          x.length === 2 &&
+          validName(x[0]) &&
+          typeof x[1] === 'string' &&
+          coordinates(x[1]),
+      ) ||
+      new Map(rows).size !== rows.length
+    )
+      throw Error('invalid positions');
+    return rows;
+  }
+  function file(did) {
+    if (!did) throw Error('missing device');
+    return (
+      dir +
+      '/positions-' +
+      createHash('sha256')
+        .update(JSON.stringify([scope, did]))
+        .digest('hex') +
+      '.json'
+    );
+  }
+  function list(did) {
+    const path = file(did);
+    if (!cache.has(path)) {
+      try {
+        cache.set(path, load(path));
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+        cache.set(path, []);
+      }
+    }
+    return cache.get(path).map((x) => [...x]);
+  }
+  function set(did, name, value) {
+    if (!validName(name)) return;
+    const path = file(did),
+      m = new Map(list(did));
+    if (value === null) {
+      if (!m.delete(name)) return;
+    } else {
+      if (!coordinates(value)) return;
+      m.set(name, value);
+    }
+    if (m.size > 100) throw Error('preset limit');
+    const tmp = path + '.' + randomUUID();
+    try {
+      fs.writeFileSync(tmp, JSON.stringify([...m]), { mode: 0o600, flag: 'wx', flush: true });
+      load(tmp);
+      fs.renameSync(tmp, path);
+      cache.delete(path);
+      cache.set(path, load(path));
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+  return { list, set };
+}
+const e1Model = 'lumi.camera.acn007';
+const xyPattern = '^-?(?:0|[1-9][0-9]{0,2}),-?(?:0|[1-9][0-9]?)$';
+function coordinates(s) {
+  if (!new RegExp(xyPattern).test(s)) return null;
+  const [x, y] = s.split(',').map(Number);
+  return x >= -175 && x <= 175 && y >= -15 && y <= 52 ? { x, y } : null;
+}
+const positionTopic = (id) => `homeassistant/text/${id}/aq_position/set`;
+export function createPositionWriter(write, store, query) {
+  const busy = new Set(),
+    after = new Map();
+  return async (cameras, topic, msg, packet) => {
+    if (!packet || packet.retain || packet.dup || msg.length > 128) return;
+    const parts = topic.split('/');
+    const matches = cameras.filter((c) => c.mqttDevice.id === parts[2]);
+    if (matches.length !== 1 || matches[0].device.model !== e1Model) return;
+    const did = matches[0].device.did,
+      id = parts[2];
+    if (!did || busy.has(did) || Date.now() < (after.get(did) || 0)) return;
+    const op = store && ['go', 'save', 'delete'].find((x) => topic === presetTopic(id, x));
+    const name = msg.toString().trim().normalize('NFC');
+    if (op ? !validName(name) : topic !== positionTopic(id)) return;
+    let moving = false;
+    busy.add(did);
+    try {
+      if (op === 'delete') {
+        store.set(did, name, null);
+        return;
+      }
+      if (op === 'save') {
+        const res = await query(['ptz_position'], did);
+        if (res?.code !== 0 || !Array.isArray(res.result)) return;
+        let v = res.result.find((r) => r.attr === 'ptz_position')?.value;
+        if (typeof v === 'string') {
+          if (v.length > 4096) return;
+          try {
+            v = JSON.parse(v);
+          } catch {
+            return;
+          }
+        }
+        if (
+          !v ||
+          !['string', 'number'].includes(typeof v.x) ||
+          !['string', 'number'].includes(typeof v.y)
+        )
+          return;
+        const pair = `${v.x},${v.y}`;
+        if (coordinates(pair)) store.set(did, name, pair);
+        return;
+      }
+      const target = coordinates(op === 'go' ? new Map(store.list(did)).get(name) : msg.toString());
+      if (!target) return;
+      moving = true;
+      await write('ptz_position', JSON.stringify(target), did);
+    } finally {
+      if (moving) after.set(did, Date.now() + 1500);
+      busy.delete(did);
+    }
+  };
+}
 const settings = {
   high_temp_alarm: ['高温报警', 'High temperature alarm'],
   low_temp_alarm: ['低温报警', 'Low temperature alarm'],
@@ -21,7 +164,67 @@ const settings = {
 };
 export const extraAttrs = [...Object.keys(settings), 'bell_ring'];
 // The cloud returns last-occurrence timestamps, not momentary button states.
+// These are reported properties, not proof of hardware support or write access.
+const extendedModels = new Set(['lumi.camera.acn017', 'lumi.camera.acn007']);
+const flags = {
+  gesture_detect_enable: ['手势识别', 'Gesture detection'],
+  humans_track_enable: ['人形追踪状态', 'Person tracking state'],
+  md_push_enable: ['移动侦测推送', 'Motion notifications'],
+  md_record_enable: ['移动侦测录像', 'Motion recording'],
+  package_detect_enable: ['包裹侦测', 'Package detection'],
+  pet_push_enable: ['宠物侦测推送', 'Pet notifications'],
+  pet_record_enable: ['宠物侦测录像', 'Pet recording'],
+  pir_enable: ['PIR 侦测', 'PIR detection'],
+  pir_push_enable: ['PIR 侦测推送', 'PIR notifications'],
+  pir_record_enable: ['PIR 侦测录像', 'PIR recording'],
+  rtsp_enable: ['RTSP 启用状态', 'RTSP enabled'],
+  vehicle_detect_enable: ['车辆侦测', 'Vehicle detection'],
+  vehicle_push_enable: ['车辆侦测推送', 'Vehicle notifications'],
+  vehicle_record_enable: ['车辆侦测录像', 'Vehicle recording'],
+};
+const codes = {
+  alarm_time_length: ['报警时长', 'Alarm duration'],
+  doorbell_bell_volume: ['门铃铃声音量字段', 'Doorbell bell volume'],
+  en_nnlight: ['夜灯字段', 'NN light'],
+  gateway_language: ['设备语言', 'Gateway language'],
+  ir_cut: ['红外滤镜', 'IR cut'],
+  md_interval: ['移动侦测间隔', 'Motion interval'],
+  mdtrigger: ['移动触发', 'Motion trigger'],
+  music_volume: ['音乐音量', 'Music volume'],
+  mute_mode: ['静音模式', 'Mute mode'],
+  nas_status: ['NAS 状态', 'NAS status'],
+  pir_interval: ['PIR 侦测间隔', 'PIR interval'],
+  pir_stay_time: ['PIR 逗留时间', 'PIR dwell time'],
+  video_mode: ['视频模式', 'Video mode'],
+  work_mode: ['工作模式', 'Work mode'],
+};
+const parts = {
+  record_mode: {
+    mode: ['录像模式', 'Recording mode'],
+    cover: ['录像覆盖标记', 'Recording overwrite flag'],
+  },
+  ptz_position: {
+    x: ['云台 X 位置', 'Pan position'],
+    y: ['云台 Y 位置', 'Tilt position'],
+    step_x: ['云台 X 步数', 'Pan steps'],
+    step_y: ['云台 Y 步数', 'Tilt steps'],
+    x_dir: ['云台 X 方向', 'Pan direction'],
+    y_dir: ['云台 Y 方向', 'Tilt direction'],
+  },
+};
+const extendedKeys = [
+  ...Object.keys(flags),
+  ...Object.keys(codes),
+  ...Object.keys(parts),
+  'damage_alarm_event',
+];
+export function attributesFor(model, events) {
+  return [
+    ...new Set([...events, ...extraAttrs, ...(extendedModels.has(model) ? extendedKeys : [])]),
+  ];
+}
 const occurrences = {
+  damage_alarm_event: ['tamper', '防拆报警', 'Tamper alarm'],
   bell_ring: ['ring', '按铃', 'Doorbell ring'],
   detect_human_event: ['person', '人形侦测', 'Person detected'],
   human_detect_event: ['person', '人形侦测', 'Person detected'],
@@ -33,8 +236,9 @@ const occurrences = {
   vehicle_detect_event: ['vehicle', '车辆侦测', 'Vehicle detected'],
   package_detect_event: ['package', '包裹侦测', 'Package detected'],
 };
-export function createReadings(client, language) {
+export function createReadings(client, language, store) {
   const zh = language === 'zh';
+  const versions = new Map();
   const known = new Set(),
     last = new Map(),
     states = new Map();
@@ -83,6 +287,139 @@ export function createReadings(client, language) {
     const latest = new Map();
     for (const row of rows) {
       if (!row || row.value == null || row.value === '') continue;
+      if (extendedModels.has(camera.device.model)) {
+        const raw = (key, names, v) => {
+          if (!['string', 'number'].includes(typeof v) || !/^-?\d{1,10}$/.test(String(v))) return;
+          emit('sensor', key, zh ? names[0] + '（原始值）' : names[1] + ' (raw)', String(v), {
+            entity_category: 'diagnostic',
+          });
+        };
+        const k = row.attr;
+        if (Object.hasOwn(flags, k)) {
+          const val = row.value;
+          if (
+            ['string', 'number', 'boolean'].includes(typeof val) &&
+            /^(0|1|false|true|on|off)$/i.test(String(val))
+          )
+            emit(
+              'binary_sensor',
+              k,
+              flags[k][zh ? 0 : 1],
+              /^(1|true|on)$/i.test(String(val)) ? 'ON' : 'OFF',
+              { entity_category: 'diagnostic' },
+            );
+          continue;
+        }
+        if (Object.hasOwn(codes, k)) {
+          raw(k, codes[k], row.value);
+          continue;
+        }
+        if (Object.hasOwn(parts, k)) {
+          let v = row.value;
+          if (typeof v === 'string') {
+            if (v.length > 4096) continue;
+            try {
+              v = JSON.parse(v);
+            } catch {
+              continue;
+            }
+          }
+          if (
+            k === 'ptz_position' &&
+            camera.device.model === e1Model &&
+            v &&
+            ['number', 'string'].includes(typeof v.x) &&
+            ['number', 'string'].includes(typeof v.y)
+          ) {
+            const xy = coordinates(`${v.x},${v.y}`);
+            if (xy && store) {
+              try {
+                const items = store.list(camera.device.did),
+                  placeholder = zh ? '— 选择位置 —' : '— Select position —';
+                const opts = [placeholder, ...items.map(([n]) => n)];
+                const goPath = `homeassistant/select/${id}/aq_preset_go`;
+                const signature = JSON.stringify(opts);
+                if (versions.get(id) !== signature) {
+                  known.delete(goPath);
+                  versions.set(id, signature);
+                }
+                emit(
+                  'select',
+                  'preset_go',
+                  zh ? '前往已保存位置' : 'Go to saved position',
+                  placeholder,
+                  {
+                    options: opts,
+                    command_topic: presetTopic(id, 'go'),
+                    optimistic: false,
+                    retain: false,
+                  },
+                );
+                for (const op of ['save', 'delete'])
+                  emit(
+                    'text',
+                    'preset_' + op,
+                    op === 'save'
+                      ? zh
+                        ? '保存当前位置（输入名称）'
+                        : 'Save current position by name'
+                      : zh
+                        ? '删除位置（输入名称）'
+                        : 'Delete position by name',
+                    '',
+                    {
+                      command_topic: presetTopic(id, op),
+                      optimistic: false,
+                      retain: false,
+                      min: 0,
+                      max: 32,
+                      entity_category: 'config',
+                    },
+                  );
+                const topic = `homeassistant/sensor/${id}/aq_presets/attributes`;
+                emit(
+                  'sensor',
+                  'presets',
+                  zh ? '已保存位置' : 'Saved positions',
+                  String(items.length),
+                  { json_attributes_topic: topic },
+                );
+                const payload = JSON.stringify({ positions: Object.fromEntries(items) });
+                if (client.connected && states.get(topic) !== payload) {
+                  states.set(topic, payload);
+                  client.publish(topic, payload, { retain: true, qos: 1 }, (err) => {
+                    if (err) states.delete(topic);
+                  });
+                }
+              } catch {
+                if (!versions.has('error:' + id)) {
+                  versions.set('error:' + id, true);
+                  console.warn('Cannot read saved positions');
+                }
+              }
+            }
+            if (xy)
+              emit(
+                'text',
+                'position',
+                zh ? '云台坐标定位 X,Y' : 'PTZ position X,Y',
+                `${xy.x},${xy.y}`,
+                {
+                  command_topic: positionTopic(id),
+                  retain: false,
+                  optimistic: false,
+                  min: 3,
+                  max: 8,
+                  pattern: xyPattern,
+                },
+              );
+          }
+          if (v && typeof v === 'object' && !Array.isArray(v))
+            for (const [sub, names] of Object.entries(parts[k]))
+              if (Object.hasOwn(v, sub)) raw(k + '_' + sub, names, v[sub]);
+          continue;
+        }
+      } else if (row.attr === 'damage_alarm_event') continue;
       if (Object.hasOwn(settings, row.attr)) {
         const [cn, en, max, options] = settings[row.attr];
         const label = zh ? cn : en;

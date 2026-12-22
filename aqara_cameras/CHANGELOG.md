@@ -1,3 +1,11 @@
+# 0.5.0
+
+- Save, overwrite, recall and delete named E1 positions. Expose saved coordinates for automations.
+
+- Add an E1 acn007 coordinate text control with bounded paired writes and reported position feedback.
+
+- Read-only extended G410 acn017 and E1 acn007 diagnostics, numeric recording and PTZ fields, and tamper timestamps and events. No additional device writes.
+
 # 0.4.0
 
 - Add capability-based read-only telemetry and separate doorbell and detection events with last-seen timestamps.
