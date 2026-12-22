@@ -18,15 +18,15 @@ Select individual Aqara cameras and give each one an optional LAN IPv4 address. 
 | Doorbell Camera Hub G410 | Experimental. Discovery is not proof of live video. Off-site P2P can time out; keep working native RTSP streams. |
 | Other models | Not verified. Capabilities vary by firmware, account and region. |
 
-Do not run this and another bridge for the same devices at the same time. Changing selection restarts the shared worker, interrupting **all** its streams briefly. Deselecting a camera does not delete existing MQTT entities. See [configuration, privacy and troubleshooting](aqara_cameras/DOCS.md).
+Do not run this and another bridge for the same devices at the same time. Changing selection restarts the shared worker, interrupting **all** its streams briefly. Deselecting a camera withdraws the matching MQTT discovery configurations recorded by this app. This can break automations; separate Generic Camera entries are not removed. See [configuration, privacy and troubleshooting](aqara_cameras/DOCS.md).
 
 ## 中文
 
-适用于 **amd64 的 Home Assistant OS 应用**，不是 HACS 集成。进入「设置 → 应用 → 应用商店 → 右上角 ⋮ → 仓库」，添加 `https://github.com/lanpili/ha-aqara-cameras`，安装 **Aqara Cameras**。在「配置」填写 Aqara 账号、所属地区和 MQTT 信息，启动后点「打开 Web 界面」。新设备默认关闭，按需选择，IP 可留空或填写 HA 可达的局域网 IPv4。保存后展开「HA 本机视频地址」，复制到「通用摄像头」的视频流来源。需要云端登录；异地 P2P 不保证连接成功。修改选择会短暂中断所有已接入的视频。请保留现有可用的原生 RTSP。
+适用于 **amd64 的 Home Assistant OS 应用**，不是 HACS 集成。进入「设置 → 应用 → 应用商店 → 右上角 ⋮ → 仓库」，添加 `https://github.com/lanpili/ha-aqara-cameras`，安装 **Aqara Cameras**。在「配置」填写 Aqara 账号、所属地区和 MQTT 信息，启动后点「打开 Web 界面」。新设备默认关闭，按需选择，IP 可留空或填写 HA 可达的局域网 IPv4。保存后展开「HA 本机视频地址」，复制到「通用摄像头」的视频流来源。需要云端登录；异地 P2P 不保证连接成功。修改选择会短暂中断所有已接入的视频。取消勾选会移除本应用登记的 MQTT 实体，可能影响自动化。独立 RTSP 不受影响。
 
 ## 日本語
 
-**amd64 の Home Assistant OS 用アプリ**です。HACS 用ではありません。「設定 → アプリ → アプリストア → ⋮ → リポジトリ」で `https://github.com/lanpili/ha-aqara-cameras` を追加し、**Aqara Cameras** をインストールします。設定で Aqara アカウント、登録地域、MQTT 接続先を指定し、起動後に Web UI を開きます。カメラごとに有効にし、IP は空欄にするか、HA から到達できるプライベート IPv4 を指定してください。保存後、「HA 本体用の映像 URL」を Generic Camera のストリームソースに設定します。クラウド認証が必要です。遠隔地での P2P 接続は保証されません。設定の反映時に全映像が一時中断します。
+**amd64 の Home Assistant OS 用アプリ**です。HACS 用ではありません。「設定 → アプリ → アプリストア → ⋮ → リポジトリ」で `https://github.com/lanpili/ha-aqara-cameras` を追加し、**Aqara Cameras** をインストールします。設定で Aqara アカウント、登録地域、MQTT 接続先を指定し、起動後に Web UI を開きます。カメラごとに有効にし、IP は空欄にするか、HA から到達できるプライベート IPv4 を指定してください。保存後、「HA 本体用の映像 URL」を Generic Camera のストリームソースに設定します。クラウド認証が必要です。遠隔地での P2P 接続は保証されません。設定の反映時に全映像が一時中断します。無効化すると本アプリが登録した MQTT エンティティが削除され、自動化に影響する場合があります。独立した RTSP 設定は残ります。
 
 ## Development and attribution
 

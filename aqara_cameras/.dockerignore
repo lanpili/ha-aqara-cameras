@@ -4,6 +4,7 @@
 !THIRD_PARTY_NOTICES
 !patch.cjs
 !policy.mjs
+!discovery-cleanup.mjs
 !manager.mjs
 !ui.html
 !test.mjs

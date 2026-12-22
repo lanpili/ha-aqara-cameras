@@ -1,3 +1,4 @@
+import { removeDiscovery, discoveryScope, sendIPC, prepareWindow } from './discovery-cleanup.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import { fork } from 'node:child_process';
@@ -79,6 +80,7 @@ function launch(force = []) {
     DISABLE_MQTT_WITH_HAUS: 'false',
     BRIDGE_HOST: '127.0.0.1',
     RTSP_PORT: '8660',
+    DISCOVERY_SCOPE: discoveryScope(opts),
     CAMERA_POLICY: JSON.stringify(rows),
     FORCE_START: JSON.stringify(force),
   };
@@ -115,7 +117,16 @@ function launch(force = []) {
         if (re.test(line)) say('Worker: ' + tag);
     });
   c.on('message', (m) => {
-    if (c !== worker) return;
+    if (c !== worker || !m) return;
+    if (m.discoveryReady === true) {
+      c.discoveryReady = true;
+      return;
+    }
+    if (typeof m.journalFault === 'boolean') {
+      c.journalFault = m.journalFault;
+      say(m.journalFault ? 'Discovery storage error; retrying' : 'Discovery storage recovered');
+      return;
+    }
     if (typeof m.mqtt === 'boolean') {
       mqtt = m.mqtt;
       return;
@@ -142,6 +153,43 @@ function launch(force = []) {
       say('Worker exited; will refresh');
       retryIn(Math.min(120000, 5000 * ++crashes));
     }
+  });
+}
+// A fault notification alone cannot rule out an ACK still in flight. Wait for
+// this publisher to freeze and drain, including when it is still starting up.
+function prepareDiscovery(c, id) {
+  return new Promise((resolve) => {
+    let requested = false,
+      sent = false,
+      prepared = false;
+    const fail = () => finish(false);
+    const deadline = Date.now() + prepareWindow;
+    const timeout = setTimeout(fail, prepareWindow);
+    function finish(ok) {
+      clearTimeout(timeout);
+      c.off('message', receive);
+      for (const event of ['error', 'disconnect', 'exit', 'close']) c.off(event, fail);
+      resolve(ok && Date.now() < deadline);
+    }
+    function request() {
+      requested = true;
+      sendIPC(c, { prepareDiscovery: id }, (error) => {
+        if (error) return fail();
+        sent = true;
+        if (prepared) finish(true);
+      });
+    }
+    function receive(m) {
+      if (c !== worker || c.journalFault) return fail();
+      if (!requested && c.discoveryReady) return request();
+      if (!requested || m?.discoveryPrepared !== id) return;
+      if (m.ok !== true) return fail();
+      prepared = true;
+      if (sent) finish(true);
+    }
+    c.on('message', receive);
+    for (const event of ['error', 'disconnect', 'exit', 'close']) c.once(event, fail);
+    if (c.discoveryReady) request();
   });
 }
 async function stop() {
@@ -281,8 +329,28 @@ const server = http.createServer(async (req, res) => {
         .filter((r) => r.enabled && !rows.find((o) => o.key === r.key)?.enabled)
         .map((r) => r.key);
       if (revision(next) !== revision(rows)) {
-        commit(next);
+        const removed = rows.filter((r, i) => r.enabled && !next[i].enabled).map((r) => r.key);
+        const c = worker;
+        if (c) {
+          if (c.journalFault || !c.connected || !c.send) return reply(503, { error: 'storage' });
+          const id = randomBytes(16).toString('hex');
+          const ok = await prepareDiscovery(c, id);
+          if (!ok || c !== worker || !c.connected || c.journalFault || closing) {
+            if (c.connected) sendIPC(c, { resumeDiscovery: id });
+            return reply(503, { error: 'storage' });
+          }
+        }
         await stop();
+        let saving = false;
+        try {
+          if (removed.length) await removeDiscovery(opts, removed);
+          saving = true;
+          commit(next);
+        } catch {
+          say('Could not apply camera selection; retaining previous settings');
+          launch();
+          return reply(503, { error: saving ? 'storage' : 'cleanup' });
+        }
         launch(fresh);
       } else launch();
     }

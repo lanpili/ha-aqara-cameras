@@ -200,7 +200,7 @@
       IP 留空时自动尝试 P2P；手动填写时请使用摄像头的局域网 IPv4 地址。新发现的设备默认关闭。
     </p>
     <p id="warn">
-      保存更改会短暂中断已接入的视频，不会重启家庭助理。取消接入不会删除 HA 中已有的实体。
+      取消勾选会移除本插件登记的 MQTT 实体，可能影响自动化。保存会短暂中断视频，独立 RTSP 不受影响。
     </p>
     <footer><span id="msg" role="status"></span><button id="save" disabled>保存并应用</button></footer>
   </main>
@@ -232,9 +232,9 @@
         '空欄で P2P を自動検出します。手動接続にはカメラのプライベート IPv4 アドレスを入力してください。新しいカメラは初期状態でオフです。',
       ],
       warn: [
-        '保存更改会短暂中断已接入的视频，不会重启家庭助理。取消接入不会删除 HA 中已有的实体。',
-        'Applying changes briefly interrupts streams. Disabling a camera does not remove existing HA entities.',
-        '変更を適用すると映像が一時中断します。無効にしても HA の既存エンティティは削除されません。',
+        '取消勾选会移除本插件登记的 MQTT 实体，可能影响自动化。保存会短暂中断视频，独立 RTSP 不受影响。',
+        'Disabling a camera removes MQTT entities registered by this app and may break automations. Saving interrupts streams briefly. Independent RTSP is unaffected.',
+        '無効にするとこのアプリが登録した MQTT エンティティが削除され、自動化に影響する場合があります。保存時に映像は一時中断します。独立した RTSP は対象外です。',
       ],
       save: ['保存并应用', 'Save and apply', '保存して適用'],
       address: ['IP 地址', 'IP address', 'IP アドレス'],
@@ -272,6 +272,16 @@
         '设备已变更，请重新加载',
         'Reload to get the updated list.',
         '一覧を再読み込みしてください。',
+      ],
+      storage: [
+        '存储读写失败，已保留原选择。请检查可用空间和权限后重新保存。',
+        'Storage unavailable. Previous selection kept. Check disk space and permissions, then save again.',
+        'ストレージにアクセスできません。以前の選択を維持しています。空き容量と権限を確認して再保存してください。',
+      ],
+      cleanup: [
+        '未能完成 MQTT 清理，已保留原选择。请检查连接和权限后重新保存。',
+        'MQTT cleanup failed. Previous selection kept. Check access, then save again.',
+        'MQTT の削除に失敗しました。以前の選択を維持しています。接続と権限を確認して再保存してください。',
       ],
       failure: ['未完成，请刷新后重试', 'Refresh and try again.', '更新してから再試行してください。'],
       saved: ['已保存，正在更新连接', 'Saved. Updating connections…', '保存しました。接続を更新中…'],
@@ -404,7 +414,15 @@
         if (!r.ok) {
           if (d.cloud === false && Array.isArray(d.rows)) paint(d);
           $('msg').textContent =
-            r.status === 422 ? labels.bad : r.status === 409 ? labels.conflict : labels.failure;
+            d.error === 'storage'
+              ? labels.storage
+              : d.error === 'cleanup'
+                ? labels.cleanup
+                : r.status === 422
+                  ? labels.bad
+                  : r.status === 409
+                    ? labels.conflict
+                    : labels.failure;
           return;
         }
         if (cmd === 'refresh' && dirty) {

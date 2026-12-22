@@ -76,6 +76,14 @@ for (const [language, want] of [
   assert.equal(get('[type=text]').value, '10.0.0.9');
   assert.equal(get('save').disabled, false);
   assert.ok(list.card);
+  context.fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'cleanup' }) });
+  await get('save').onclick();
+  assert.match(get('msg').textContent, /MQTT/);
+  assert.equal(get('save').disabled, false);
+  context.fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'storage' }) });
+  await get('save').onclick();
+  assert.match(get('msg').textContent, /存储|storage|ストレージ/i);
+  assert.equal(get('save').disabled, false);
   paint({ ...paused, revision: 'changed' });
   assert.equal(get('save').disabled, true, 'conflicting edits must not hide a cloud failure');
   if (language === 'en-GB') assert.match(get('small').textContent, /Stream paused/);

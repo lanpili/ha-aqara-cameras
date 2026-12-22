@@ -11,10 +11,17 @@ function rewrite(file, run) {
 }
 rewrite('index', (sub) => {
   sub(
+    'const client = createMQTTClient();',
+    `const client = createMQTTClient();
+trackDiscovery(client,cameras,process.env.DISCOVERY_SCOPE);`,
+  );
+
+  sub(
     'let cameras = await getCameras();',
     `const {select,keyOf}=await import('../policy.mjs');
+const {trackDiscovery,sendIPC}=await import('../discovery-cleanup.mjs');
 const optionsByKey=JSON.parse(process.env.CAMERA_POLICY);const rowFor=did=>optionsByKey.find(r=>r.key===keyOf(did));
-const report=(did,status)=>process.send?.({key:keyOf(did),status});
+const report=(did,status)=>sendIPC(process,{key:keyOf(did),status});
 let cameras = select(optionsByKey,await getCameras());`,
   );
   sub(/\bcameras = await getCameras\(\);/g, 'cameras = select(optionsByKey,await getCameras());');
@@ -59,7 +66,7 @@ const rtspPorts=cameraData.map(c=>rowFor(c.device.did).port);\n`,
   );
   sub(
     /client\.on\(\s*"connect",/g,
-    `if(client.connected)process.send?.({mqtt:true});client.on('connect',()=>process.send?.({mqtt:true}));client.on('close',()=>process.send?.({mqtt:false}));client.on("connect",`,
+    `if(client.connected)sendIPC(process,{mqtt:true});client.on('connect',()=>sendIPC(process,{mqtt:true}));client.on('close',()=>sendIPC(process,{mqtt:false}));client.on("connect",`,
   );
 });
 rewrite('motion', (sub) => sub('unique_id: "motion"', `unique_id: mqttDevice.id+'_motion'`));
