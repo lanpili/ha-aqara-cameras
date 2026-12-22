@@ -1,3 +1,11 @@
+# 0.3.0
+
+- Bundle an optional HA Core receiver and Companion microphone client. Native audio shares the opt-in controls and authenticated voice relay. Browser capture is still available over HTTPS.
+- Ship the same native and browser microphone client for dashboards inside the receiver archive.
+- Native diagnostic mode is the default. The app does not write to HA configuration or restart Core. See DOCS.md before enabling.
+- 原生对讲接收模块随应用提供，首次需在 HA Core 中加载，默认仅诊断。
+- アプリのマイク用の受信モジュールを同梱しました。初期設定は診断専用です。
+
 # 0.2.0
 
 - Add opt-in microphone talkback to each selected camera through the existing Ingress page. No separate relay app or new listening port is required.

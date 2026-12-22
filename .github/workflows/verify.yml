@@ -15,7 +15,13 @@ jobs:
           node aqara_cameras/test.mjs
           node --experimental-vm-modules tests/manager.mjs
           node tests/ui.mjs
+          node tests/native-ui.mjs
           node tests/privacy.mjs
           node --check aqara_cameras/manager.mjs
       - name: Build amd64 image and check patched modules
-        run: docker build --pull --tag aqara-cameras:test ./aqara_cameras
+        run: |
+          docker build --pull --tag aqara-cameras:test ./aqara_cameras
+          cid=$(docker create aqara-cameras:test)
+          trap 'docker rm -f "$cid" >/dev/null' EXIT
+          docker cp "$cid:/usr/src/app/native-receiver.tar.gz" "$RUNNER_TEMP/receiver.tar.gz"
+          python3 tests/bundle.py "$RUNNER_TEMP/receiver.tar.gz"

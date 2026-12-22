@@ -35,7 +35,9 @@ async function boot({
     workers = [];
   const files = new Map([
     ['/data/options.json', JSON.stringify(opts)],
-    ['ui.html', ''],
+    ['ui.html', '<!--NATIVE_CLIENT-->'],
+    ['voice/native.js', 'window.AqaraNative=fixture;'],
+    ['native-receiver.tar.gz', 'receiver-fixture'],
   ]);
   const db = '/data/cameras.json';
   if (saved) files.set(db, saved);
@@ -157,7 +159,7 @@ async function boot({
         this.code = code;
       },
       end(s) {
-        this.body = JSON.parse(s);
+        this.body = url === '/' || (url === '/native-receiver.tar.gz' && this.code === 200) ? s : JSON.parse(s);
       },
     };
     await handler(req, res);
@@ -184,6 +186,18 @@ async function boot({
     },
   };
 }
+
+
+test('native receiver ships inside authenticated app, not a second server', async () => {
+  const app = await boot();
+  const page = await app.request('/');
+  assert.equal(page.code, 200);
+  assert.match(page.body, /<script>window.AqaraNative=fixture;<\/script>/);
+  assert.match(page.body, /href="native-receiver.tar.gz"/);
+  assert.equal((await app.request('/native-receiver.tar.gz')).body, 'receiver-fixture');
+  assert.notEqual((await app.request('/native-receiver.tar.gz', {})).code, 200);
+  assert.notEqual((await app.request('/native-receiver.tar.gz/other')).code, 200);
+});
 
 async function enabled(config) {
   const app = await boot(config);

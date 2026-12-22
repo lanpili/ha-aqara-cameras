@@ -245,6 +245,7 @@
         <code></code>
       </details></article
   ></template>
+  <!--NATIVE_CLIENT-->
   <script>
     const $ = (id) => document.getElementById(id);
     const lang = navigator.language.split('-')[0],
@@ -254,6 +255,27 @@
       speak: ['开始说话', 'Start talking', '話す'],
       end: ['结束对讲', 'Stop talking', '通話終了'],
       cancel: ['取消连接', 'Cancel', 'キャンセル'],
+      probe: [
+        '麦克风诊断中，摄像头不会播放声音。',
+        'Microphone test: no audio will play on the camera.',
+        'マイクのテスト中です。カメラから音は出ません。',
+      ],
+      endProbe: ['结束诊断', 'Stop test', 'テスト終了'],
+      nativePermission: [
+        '请在系统设置中允许 Home Assistant 使用麦克风。',
+        'Allow Home Assistant to use the microphone in your device settings.',
+        '端末の設定で Home Assistant にマイクの使用を許可してください。',
+      ],
+      nativeUnavailable: [
+        '应用内麦克风不可用。可通过 HTTPS 打开浏览器版重试。',
+        'App microphone unavailable. Open the page in a browser over HTTPS to retry.',
+        'アプリでマイクを使用できません。ブラウザーから HTTPS で開いてお試しください。',
+      ],
+      browserRetry: [
+        '应用内麦克风不可用。再次点按“开始说话”将使用浏览器麦克风。',
+        'App microphone unavailable. Tap “Start talking” again to use the browser microphone.',
+        'アプリでマイクを使用できません。もう一度「話す」を押すとブラウザーのマイクを使用します。',
+      ],
       permission: [
         '请通过 HTTPS 打开并允许使用麦克风',
         'Use HTTPS and allow microphone access.',
@@ -355,30 +377,23 @@
       epoch = 0;
     const cards = new Map();
     let call = null;
+    let browserRetryKey = null;
+    function nativeHost() {
+      // Accessing the parent document enforces same-origin and sandbox restrictions.
+      try {
+        const hass = window.parent.document.querySelector('home-assistant')?.hass;
+        if (window.AqaraNative?.available(hass)) return hass;
+      } catch {}
+      return null;
+    }
+    function browserMic() {
+      return window.isSecureContext && typeof navigator.mediaDevices?.getUserMedia === 'function';
+    }
     function finishCall(msg = '') {
       const v = call;
       if (!v) return;
       call = null;
-      clearInterval(v.guard);
       v.abort.abort();
-      for (const t of v.stream?.getTracks() || []) {
-        t.onended = t.onmute = null;
-        t.stop();
-      }
-      if (v.proc) {
-        v.proc.onaudioprocess = null;
-        v.proc.disconnect();
-      }
-      v.source?.disconnect();
-      v.gain?.disconnect();
-      v.ctx?.close().catch(() => {});
-      if (v.ws) {
-        v.ws.onmessage = v.ws.onopen = v.ws.onerror = v.ws.onclose = null;
-        try {
-          if (v.ws.readyState === 1) v.ws.send('stop');
-          v.ws.close();
-        } catch {}
-      }
       $('msg').textContent = msg;
       buttons();
     }
@@ -387,94 +402,49 @@
         finishCall();
         return;
       }
-      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      if (document.hidden || dirty || lock || !row?.talkback || row.status !== 'video') return;
+      const hass = browserRetryKey === row.key ? null : nativeHost();
+      browserRetryKey = null;
+      if (!hass && !browserMic()) {
         $('msg').textContent = labels.permission;
         return;
       }
-      if (document.hidden || dirty || lock || !row.talkback || row.status !== 'video') return;
       const v = (call = { key: row.key, abort: new AbortController(), start: Date.now() });
       const stop = (msg) => {
         if (call === v) finishCall(msg);
       };
-      v.guard = setInterval(() => {
-        const t = Date.now();
-        if (document.hidden || t - v.start >= 120000) stop('');
-        else if ((!v.encoded && t - v.start > 22000) || (v.ack && t - v.ack > 4300))
-          stop(labels.dropped);
-      }, 350);
       $('msg').textContent = '';
       buttons();
-      try {
-        v.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const resumed = v.ctx.resume().catch(() => {});
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: false,
-          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-        });
-        if (call !== v) {
-          for (const t of stream.getTracks()) t.stop();
-          return;
-        }
-        v.stream = stream;
-        for (const t of stream.getTracks()) t.onmute = t.onended = () => stop(labels.dropped);
-        await resumed;
-        if (call !== v) return;
-        const r = await fetch('voice/ticket', {
-          method: 'POST',
+      if (hass) {
+        return window.AqaraNative.start(hass, row.slug, {
           signal: v.abort.signal,
-          redirect: 'error',
-          headers: {
-            'X-Camera-Csrf': state.csrf,
-            'X-Camera-Route': row.slug,
-            'Content-Type': 'application/json',
+          onLive({ probe }) {
+            if (call !== v) return;
+            v.encoded = true;
+            v.probe = probe;
+            if (probe) $('msg').textContent = labels.probe;
+            buttons();
           },
-          body: '{}',
-        });
-        if (!r.ok) throw Error();
-        const { ticket } = await r.json();
-        if (call !== v) return;
-        const u = new URL('voice/stream', location.href);
-        u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const s = (v.ws = new WebSocket(u));
-        s.onopen = () => {
-          if (call === v) s.send(JSON.stringify({ ticket, rate: v.ctx.sampleRate }));
-        };
-        s.onclose = s.onerror = () => stop(labels.dropped);
-        s.onmessage = (e) => {
-          if (call !== v) return;
-          try {
-            const m = JSON.parse(e.data);
-            v.ack = Date.now();
-            if (m.state === 'busy') return stop(labels.occupied);
-            if (m.state === 'encoded') {
-              v.encoded = true;
-              buttons();
-              return;
+          onEnd(reason) {
+            if (call !== v) return;
+            if (reason === 'permission') return stop(labels.nativePermission);
+            if (reason === 'unavailable') {
+              if (!browserMic()) return stop(labels.nativeUnavailable);
+              // Never start a second recorder without another trusted click on this camera.
+              browserRetryKey = row.key;
+              return stop(labels.browserRetry);
             }
-            if (m.state !== 'ready' || v.proc) return;
-            v.source = v.ctx.createMediaStreamSource(stream);
-            // Send mono PCM only. The output is silent, never local sidetone.
-            v.proc = v.ctx.createScriptProcessor(2048, 1, 1);
-            v.gain = v.ctx.createGain();
-            v.gain.gain.value = 0;
-            v.proc.onaudioprocess = (p) => {
-              if (call !== v || s.readyState !== 1) return;
-              if (document.hidden || s.bufferedAmount > 60000) return stop(labels.dropped);
-              const data = p.inputBuffer.getChannelData(0);
-              s.send(
-                Int16Array.from(data, (x) => Math.round(32767 * Math.min(1, Math.max(-1, x)))).buffer,
-              );
-            };
-            v.source.connect(v.proc);
-            v.proc.connect(v.gain);
-            v.gain.connect(v.ctx.destination);
-          } catch {
-            stop(labels.dropped);
-          }
-        };
-      } catch (e) {
-        stop(e.name === 'NotAllowedError' ? labels.permission : labels.dropped);
+            stop(reason === 'limit' ? '' : labels.dropped);
+          },
+        });
       }
+      return window.AqaraNative.browser(null, row.slug, {
+        signal: v.abort.signal, csrf: state.csrf,
+        onLive() { if (call === v) { v.encoded = true; buttons(); } },
+        onEnd(reason) {
+          stop(reason === 'permission' ? labels.permission : reason === 'busy' ? labels.occupied : reason === 'limit' ? '' : labels.dropped);
+        },
+      });
     }
     window.addEventListener('pagehide', () => finishCall());
     document.addEventListener('visibilitychange', () => {
@@ -497,7 +467,8 @@
         btn.disabled =
           !active && (!!call || dirty || lock || !state.cloud || state.busy || row?.status !== 'video');
         btn.ariaPressed = String(active);
-        btn.textContent = active ? (call.encoded ? labels.end : labels.cancel) : labels.speak;
+        const endLabel = call?.probe ? labels.endProbe : labels.end;
+        btn.textContent = active ? (call.encoded ? endLabel : labels.cancel) : labels.speak;
         c.querySelector('.voice-toggle').disabled =
           lock ||
           !state.cloud ||
@@ -539,6 +510,7 @@
         };
       }
       if (reset || !state || state.revision !== s.revision) {
+        browserRetryKey = null;
         $('list').replaceChildren();
         cards.clear();
         for (const row of s.rows) {

@@ -26,8 +26,29 @@ Use **Configuration** for account settings. Use **Open Web UI** to pick cameras.
 
 ## Microphone talkback (experimental)
 
-1. Open the Web UI over HTTPS with a trusted certificate. Choose a camera, enable **Talkback**, and save. The switch is off by default, including on upgrades. It controls this app’s Ingress microphone relay, not the local upstream RTMP input. Deselecting a camera clears its opt-in.
+1. For browser audio, open the Web UI over HTTPS with a trusted certificate. Choose a camera, enable **Talkback**, and save. The switch is off by default, including on upgrades. It controls this app’s Ingress microphone relay, not the local upstream RTMP input. Deselecting a camera clears its opt-in.
 2. Once video is connected, tap **Start talking** and grant microphone access. Tap **Stop talking** to release it. Switching off talkback does not interrupt video. Only one session can send audio at a time. Hiding the page, losing the source, disconnecting or reaching two minutes ends the session. No audio is stored by the relay.
 3. Browser and embedded WebView microphone policies vary. Use a supported browser with microphone access allowed for Home Assistant. Incoming camera sound still comes from the existing video player. This does not add two-way audio to a Generic Camera entity. An encoder connection does not prove sound was emitted by a camera speaker. Test with someone on site. Hardware and firmware support vary.
 
 The app authenticates through Supervisor Ingress. A short-lived single-use ticket binds each session to an opted-in live camera on the current worker. The relay converts PCM to 16 kHz mono AAC and uses only the worker’s loopback RTMP listener. No additional port, MQTT audio topic or separate service is required. Keep the host and other host-network apps trusted.
+
+## Companion microphone · 0.3.0 (experimental)
+
+The Web UI now includes **Aqara Cameras · HA Core**, an optional receiver packaged with this app. It runs in HA Core, not another Supervisor app, and shares this app's camera list, opt-in switches, exclusive voice relay and codec. It cannot install itself: this app deliberately has no write access to your Home Assistant configuration. Updating the app does not update an already extracted Core component.
+
+1. This receiver targets HAOS amd64, Core 2026.12.3 and the app installed from the official project repository (`c894fc29_aqara_cameras`), not local forks with a different app slug. An HA administrator and an iOS Companion App advertising `hasCameraMicrophoneStream` are required. Use HTTP only on a trusted LAN. Do not expose the unencrypted interface to the internet or forward ports. The native peer uses temporary WebRTC UDP sockets with no dedicated TURN service; NAT, client isolation or cellular networks can prevent a connection.
+2. Back up your configuration. Extract **Aqara Cameras · HA Core** at your HA configuration root, keeping `custom_components/aqara_cameras/` and `www/aqara_cameras/talkback.js` intact. The latter is the exact same credential-free browser/native client used in the app, available to dashboard modules via `import '/local/aqara_cameras/talkback.js?v=0.3.0'`. For a source installation use the matching `native/custom_components/` tree and `voice/native.js` from this app, installing that JS at the indicated `www` location. Never put the Python files or settings in `www`. Install/update both together. Add the entry below to the existing `camera:` list (do not duplicate the key). Check configuration, restart **Core** and enable **Settings → System → Labs → Two-way audio**. The Labs switch affects the whole HA instance. A single hidden camera endpoint is for microphone signaling only. Never use it as a video source or export it to HomeKit.
+
+```yaml
+camera:
+  - platform: aqara_cameras
+    diagnostic: true
+```
+
+3. In the existing Aqara Cameras UI select a live camera, enable Talkback, save, then tap Start talking. When the HA frontend is accessible and advertises the native bridge it is preferred on both HTTP and HTTPS. Diagnostic native audio is encoded to a discard sink; the speaker should remain silent. **Diagnostic mode applies only to the native receiver.** The HTTPS browser path is still real talkback; avoid browser fallback during silent testing. A native start or permission prompt is not a successful encoding check.
+4. Only after diagnostic success, change `diagnostic` to `false`, validate and restart Core to allow real native audio. Confirm direction, speaker volume and simultaneous listening on site. The switch on the camera still controls both audio paths. Keep HTTPS for browsers. External Bus support, iframe access and real device playback must be verified on each client.
+5. To revert, remove only this platform entry, check configuration and restart Core. Remove the matching component directory only after it is no longer loaded. Remove the shared JS only after removing dashboard references. Restore the previous Labs setting if it was enabled solely for this feature.
+
+**Privacy and operation:** the admin frontend arms a short-lived lease for one route, the same HA user's Companion session supplies a send-only audio offer, and the arming connection must confirm the matching session ID. No audio leaves the receiver for the app before that step. The worker rechecks the selected device, its permission and video status. A lost heartbeat, stop, departure, worker change, stream error or two-minute cap releases the session. Audio is not recorded. No cloud credentials belong in the receiver. If the HA frontend bridge or server component is missing, the browser still requires a secure context and its own microphone permission.
+
+**Local development:** With Python 3.14 and Core 2026.12.3, install the Core camera, stream and hassio requirements plus the receiver's pinned manifest requirements. Run `PYTHONPATH=aqara_cameras/native python tests/native.py` and `node tests/native-ui.mjs`. These use synthetic streams and substitute endpoints, not a phone or household camera.

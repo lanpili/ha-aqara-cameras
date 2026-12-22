@@ -1,0 +1,19 @@
+{
+  "domain": "aqara_cameras",
+  "name": "Aqara Cameras",
+  "version": "0.3.0",
+  "codeowners": [
+    "@lanpili"
+  ],
+  "documentation": "https://github.com/lanpili/ha-aqara-cameras",
+  "dependencies": [
+    "hassio",
+    "web_rtc",
+    "websocket_api"
+  ],
+  "iot_class": "local_push",
+  "requirements": [
+    "aiortc==1.18.0",
+    "google-crc32c==1.8.0"
+  ]
+}

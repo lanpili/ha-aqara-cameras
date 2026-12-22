@@ -21,7 +21,14 @@ if (!Object.hasOwn(origins, opts.area)) throw Error('Invalid region');
 process.env.NODE_ENV = 'production';
 process.env.AQUARA_URL = 'https://' + origins[opts.area];
 const api = await import('./dist/aqara.js');
-const page = fs.readFileSync('ui.html');
+const nativeJS = fs.readFileSync('voice/native.js', 'utf8');
+const receiver = fs.readFileSync('native-receiver.tar.gz');
+const marker = '<!--NATIVE_CLIENT-->';
+const template = fs.readFileSync('ui.html', 'utf8');
+if (template.split(marker).length !== 2 || /<\/script/i.test(nativeJS)) throw Error('Native UI packaging failed');
+const page = template.replace(marker, () =>
+  `<script>${nativeJS}</script><p><a id="native-package" href="native-receiver.tar.gz" download>Aqara Cameras · HA Core</a></p>`,
+);
 const db = '/data/cameras.json';
 const csrf = randomBytes(24).toString('hex');
 const scope = createHash('sha256')
@@ -294,6 +301,13 @@ const server = http.createServer(async (req, res) => {
     return reply(403, { error: 'source' });
   }
   const route = req.url.split('?')[0].replace(/^\/+/, '/');
+  if (req.method === 'GET' && route === '/native-receiver.tar.gz') {
+    res.writeHead(200, {
+      'Content-Type': 'application/gzip',
+      'Content-Disposition': 'attachment; filename="aqara-cameras-core.tar.gz"',
+    });
+    return res.end(receiver);
+  }
   if (req.method === 'GET' && route === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(page);

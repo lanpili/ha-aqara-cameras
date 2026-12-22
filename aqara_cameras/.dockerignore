@@ -14,3 +14,13 @@ voice/**
 !voice/package-lock.json
 !voice/relay.mjs
 !voice/test.mjs
+!voice/native.js
+!native/
+native/**
+!native/custom_components/
+!native/custom_components/aqara_cameras/
+native/custom_components/aqara_cameras/*
+!native/custom_components/aqara_cameras/__init__.py
+!native/custom_components/aqara_cameras/camera.py
+!native/custom_components/aqara_cameras/ingress.py
+!native/custom_components/aqara_cameras/manifest.json
