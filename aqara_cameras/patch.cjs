@@ -12,11 +12,11 @@ function rewrite(file, run) {
 }
 rewrite('index', (sub) => {
   sub(
-    /\/\/ Query Native camera RTSP URL if available[\s\S]*?(?=publishCameraDiscovery\(client, mqttDevice, p2pRtspUrl\);)/g,
+    /try \{\s*const qualities = await getCameraStreamQualities\(device\.did\);\s*const best = pickMaxStreamQuality\(qualities\);\s*const nativeRtspUrl =[\s\S]*?(?=publishCameraDiscovery\(client, mqttDevice, p2pRtspUrl\);)/g,
     `await publishRTSPState(device.did,{device,mqttDevice});\n`,
   );
   sub(
-    /async function publishRTSPState\(subjectId, cameraInfo\) \{[\s\S]*?(?=\/\/ === POLLING ===)/g,
+    /async function publishRTSPState\(subjectId, cameraInfo\) \{[\s\S]*?(?=const pollingCameras = new Set\(\);)/g,
     `async function publishRTSPState(subjectId, cameraInfo) {
  const {device,mqttDevice}=cameraInfo;
  if(!subjectId||subjectId!==device.did)return;
