@@ -21,8 +21,68 @@ jobs:
           node --check aqara_cameras/manager.mjs
       - name: Build amd64 image and check patched modules
         run: |
-          docker build --pull --tag aqara-cameras:test ./aqara_cameras
+          image=$(/usr/bin/python3 tests/image.py)
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --pull --platform linux/amd64 --tag aqara-cameras:test \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${image##*:}" \
+            --label "io.hass.version=${image##*:}" --label io.hass.arch=amd64 \
+            --label io.hass.type=addon --label 'io.hass.name=Aqara Cameras' ./aqara_cameras
           cid=$(docker create aqara-cameras:test)
           trap 'docker rm -f "$cid" >/dev/null' EXIT
           docker cp "$cid:/usr/src/app/native-receiver.tar.gz" "$RUNNER_TEMP/receiver.tar.gz"
           python3 tests/bundle.py "$RUNNER_TEMP/receiver.tar.gz"
+      - name: Save tested image
+        if: github.event_name == 'push' && github.repository == 'lanpili/ha-aqara-cameras' && startsWith(github.ref, 'refs/heads/image/') && github.event.created
+        run: |
+          docker save aqara-cameras:test -o "$RUNNER_TEMP/image.tar"
+          echo "$IMAGE" > "$RUNNER_TEMP/ref.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && github.repository == 'lanpili/ha-aqara-cameras' && startsWith(github.ref, 'refs/heads/image/') && github.event.created
+        with:
+          name: tested-image
+          path: |
+            ${{ runner.temp }}/image.tar
+            ${{ runner.temp }}/ref.txt
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    needs: test
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    if: github.event_name == 'push' && github.repository == 'lanpili/ha-aqara-cameras' && startsWith(github.ref, 'refs/heads/image/') && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: tested-image
+      - name: Push the tested version to GHCR before main promotion
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          IMAGE=$(cat ref.txt)
+          [[ "$IMAGE" =~ ^ghcr\.io/lanpili/ha-aqara-cameras:[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          docker load -i image.tar
+          test "$GITHUB_REF_NAME" = "image/${IMAGE##*:}"
+          DOCKER_CONFIG=$(mktemp -d)
+          export DOCKER_CONFIG
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset TOKEN
+          if docker manifest inspect "$IMAGE" > /dev/null 2> "$DOCKER_CONFIG/error"; then
+            echo 'Version already exists'; exit 1
+          fi
+          grep -Eiq 'manifest unknown|no such manifest|name unknown|not found' "$DOCKER_CONFIG/error" || { cat "$DOCKER_CONFIG/error"; exit 1; }
+          docker tag aqara-cameras:test "$IMAGE"
+          docker push "$IMAGE"
+          docker pull "$IMAGE"
+          pulled_id=$(docker inspect -f '{{.Id}}' "$IMAGE")
+          tested_id=$(docker inspect -f '{{.Id}}' aqara-cameras:test)
+          [[ -n "$pulled_id" && -n "$tested_id" && "$pulled_id" == "$tested_id" ]]

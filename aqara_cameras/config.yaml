@@ -2,7 +2,8 @@ name: "Aqara Cameras"
 url: "https://github.com/lanpili/ha-aqara-cameras"
 slug: aqara_cameras
 description: "打开 Web 界面选择摄像头、设置可选 IP 和语音对讲。"
-version: "0.6.1"
+version: "0.6.2"
+image: "ghcr.io/lanpili/ha-aqara-cameras"
 arch: [amd64]
 init: false
 startup: services

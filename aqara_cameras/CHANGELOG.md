@@ -1,3 +1,7 @@
+# 0.6.2
+
+- Use the tested GHCR amd64 image instead of building on HAOS. Preserve the app slug, options and camera behavior. Keep a known-good backup before upgrading.
+
 # 0.6.1
 
 - Use sanitized camera-reported native RTSP endpoints. Add three G410 address sensors and move its RTSP switch to controls.

@@ -1,5 +1,13 @@
 # Aqara Cameras · Setup
 
+## 0.6.2 · Prebuilt image / 预编译镜像 / ビルド済みイメージ
+
+HAOS (amd64): install, update and restore require access to ghcr.io. Keep a backup before updating; do not uninstall first.
+安装、升级及恢复需要能访问 ghcr.io。请先备份，再原位升级，不要卸载。无需自行编译。
+インストール・更新・復元には ghcr.io への接続が必要です。バックアップ後、アンインストールせずに更新してください。
+
+Maintainers: push a reviewed commit to a new `image/X.Y.Z` branch matching config.yaml. Only the first push builds for publication. Verify the exact version with an anonymous pull before promoting the same commit to main. Make the package public on first use. Never reuse a version.
+
 ## 0.6.1 · RTSP
 
 G410 acn017：原生 RTSP 在控制区；1200p、960p、480p 地址不含凭据，不表示服务已开启。旧版人形侦测、人形追踪和云台巡航开关默认不启用，已有注册记录可手动隐藏。事件保留。

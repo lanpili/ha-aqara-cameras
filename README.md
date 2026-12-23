@@ -8,7 +8,7 @@ Select individual Aqara cameras and give each one an optional LAN IPv4 address. 
 
 [Add this app repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Flanpili%2Fha-aqara-cameras)
 
-1. In **Settings → Apps → App store → ⋮ → Repositories**, add `https://github.com/lanpili/ha-aqara-cameras`. Install **Aqara Cameras**. The first install builds locally and requires internet access.
+1. In **Settings → Apps → App store → ⋮ → Repositories**, add `https://github.com/lanpili/ha-aqara-cameras`. Install **Aqara Cameras**. Supervisor downloads a prebuilt amd64 image from GHCR. Installation and restore require registry access; no local compilation or GitHub login is needed.
 2. In **Configuration**, set the account, region and MQTT broker. Start the app, then choose **Open Web UI**. Select a single camera first. Leave IP blank for P2P discovery, or enter a private IPv4 address reachable from HA. Select **Save and apply**.
 3. Expand **Stream URL for HA on this host**. Copy the URL into the **Stream source** field of [Generic Camera](https://www.home-assistant.io/integrations/generic/) in Home Assistant. MQTT camera entities alone may only show snapshots. Check that playback advances.
 
